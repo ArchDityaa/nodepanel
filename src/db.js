@@ -1,0 +1,167 @@
+'use strict';
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+const { ensureDir, hashPassword, randomId } = require('./util');
+
+function openDb(dataDir) {
+  ensureDir(dataDir);
+  const db = new DatabaseSync(path.join(dataDir, 'panel.db'));
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      username TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL,
+      password TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'admin',
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      csrf TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS nodes (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      location TEXT NOT NULL,
+      address TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS apps (
+      id TEXT PRIMARY KEY,
+      slug TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL,
+      template TEXT NOT NULL DEFAULT 'blank',
+      node_version TEXT NOT NULL DEFAULT '20',
+      package_manager TEXT NOT NULL DEFAULT 'npm',
+      main_file TEXT NOT NULL DEFAULT 'index.js',
+      start_command TEXT NOT NULL DEFAULT 'node index.js',
+      port INTEGER NOT NULL,
+      env TEXT NOT NULL DEFAULT '',
+      auto_start INTEGER NOT NULL DEFAULT 1,
+      auto_restart INTEGER NOT NULL DEFAULT 1,
+      public INTEGER NOT NULL DEFAULT 1,
+      node_id TEXT NOT NULL DEFAULT 'local',
+      cpu_limit INTEGER NOT NULL DEFAULT 1,
+      mem_limit INTEGER NOT NULL DEFAULT 1024,
+      disk_limit INTEGER NOT NULL DEFAULT 5120,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS backups (
+      id TEXT PRIMARY KEY,
+      app_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      file TEXT NOT NULL,
+      size INTEGER NOT NULL DEFAULT 0,
+      locked INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS schedules (
+      id TEXT PRIMARY KEY,
+      app_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      cron TEXT NOT NULL,
+      payload TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      last_run TEXT,
+      last_status TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS audit (
+      id TEXT PRIMARY KEY,
+      app_id TEXT,
+      user_id TEXT,
+      action TEXT NOT NULL,
+      detail TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_audit_created ON audit(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_backups_app ON backups(app_id);
+    CREATE INDEX IF NOT EXISTS idx_schedules_app ON schedules(app_id);
+  `);
+
+  const tx = (fn) => {
+    db.exec('BEGIN');
+    try {
+      const out = fn();
+      db.exec('COMMIT');
+      return out;
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {}
+      throw err;
+    }
+  };
+
+  function getSetting(key, fallback = null) {
+    const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+    if (!row) return fallback;
+    try {
+      return JSON.parse(row.value);
+    } catch {
+      return row.value;
+    }
+  }
+
+  function setSetting(key, value) {
+    db.prepare(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+    ).run(key, JSON.stringify(value));
+  }
+
+  function allSettings() {
+    const out = {};
+    for (const row of db.prepare('SELECT key, value FROM settings').all()) {
+      try {
+        out[row.key] = JSON.parse(row.value);
+      } catch {
+        out[row.key] = row.value;
+      }
+    }
+    return out;
+  }
+
+  // --- Seed minimal: akun admin + node lokal (data aplikasi tetap kosong) ---
+  const now = new Date().toISOString();
+  if (!db.prepare('SELECT COUNT(*) AS n FROM users').get().n) {
+    db.prepare(
+      'INSERT INTO users (id, username, name, password, role, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(randomId(), 'admin', 'Administrator', hashPassword('admin'), 'admin', now);
+  }
+  if (!db.prepare('SELECT COUNT(*) AS n FROM nodes').get().n) {
+    db.prepare(
+      'INSERT INTO nodes (id, name, location, address, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run('local', 'sg-01', 'Singapura', 'localhost', now);
+  }
+  if (!db.prepare("SELECT value FROM settings WHERE key = 'panel_name'").get()) {
+    setSetting('panel_name', 'NodePanel');
+    setSetting('timezone', 'Asia/Jakarta');
+    setSetting('tunnel_auto', true);
+    setSetting('backup_retention', 30);
+    setSetting('max_backups', 5);
+    setSetting('max_upload_mb', 100);
+    setSetting('default_node', '20');
+    setSetting('onboarded', false);
+    setSetting('panel_port', Number(process.env.PANEL_PORT || 7000));
+  }
+
+  // Bersihkan session kedaluwarsa saat boot.
+  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+
+  return { db, getSetting, setSetting, allSettings, tx };
+}
+
+module.exports = { openDb };

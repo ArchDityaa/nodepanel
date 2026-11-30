@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Data panel (database, aplikasi, log, backup, runtime, cloudflared)
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Runtime / tunnel artifacts
+cloudflared
+cloudflared.log
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Editor & OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Temporary
+*.log
+tmp/

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Masuk · NodePanel</title>
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23504B38'/%3E%3Cpath d='M12 4l7 4v8l-7 4-7-4V8z' fill='none' stroke='%23F8F3D9' stroke-width='1.6'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/fonts.css">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <main class="login-page">
+    <div class="login-card">
+      <div class="login-brand">
+        <svg class="i" style="width:28px;height:28px" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 8v8M8.5 10l7 4"></path></svg>
+        NodePanel
+      </div>
+      <h1>Masuk ke panel</h1>
+      <p class="lead">Konsol server dan hosting Node.js. Kelola proses, file, backup, dan jadwal dari satu tempat.</p>
+      <div class="login-err" id="err" style="display:none"></div>
+      <form id="loginForm" autocomplete="on">
+        <label class="login-field fld"><span class="fl">Nama pengguna</span><input class="in" id="username" name="username" autocomplete="username" required autofocus></label>
+        <label class="login-field fld"><span class="fl">Kata sandi</span><input class="in" id="password" name="password" type="password" autocomplete="current-password" required></label>
+        <button class="btn dk" id="submit" type="submit" style="width:100%">Masuk</button>
+      </form>
+      <div class="login-foot">
+        <span>NodePanel · Konsol Server</span>
+        <span id="hint"></span>
+      </div>
+    </div>
+  </main>
+  <script>
+    const form = document.getElementById('loginForm');
+    const err = document.getElementById('err');
+    const btn = document.getElementById('submit');
+    if (['localhost', '127.0.0.1', '::1'].includes(location.hostname)) {
+      document.getElementById('hint').textContent = 'Akun awal: admin / admin';
+    }
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      err.style.display = 'none';
+      btn.disabled = true;
+      btn.textContent = 'Memeriksa…';
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            username: document.getElementById('username').value,
+            password: document.getElementById('password').value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Gagal masuk');
+        location.href = '/';
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = 'Masuk';
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,209 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFile } = require('node:child_process');
+
+function readProcStat(pid) {
+  try {
+    const raw = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const end = raw.lastIndexOf(')');
+    if (end < 0) return null;
+    const parts = raw.slice(end + 2).split(' ');
+    // parts[0]=state, parts[1]=ppid, utime=field14 -> index 11, stime -> 12, starttime=field22 -> index 19
+    const ppid = Number(parts[1]);
+    const utime = Number(parts[11]);
+    const stime = Number(parts[12]);
+    const starttime = Number(parts[19]);
+    return { pid, ppid, ticks: utime + stime, starttime };
+  } catch {
+    return null;
+  }
+}
+
+function readRss(pid) {
+  try {
+    const statm = fs.readFileSync(`/proc/${pid}/statm`, 'utf8').trim().split(' ');
+    return Number(statm[1]) * 4096;
+  } catch {
+    return 0;
+  }
+}
+
+function buildTree() {
+  let entries = [];
+  try {
+    entries = fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n));
+  } catch {
+    return { byParent: new Map(), stats: new Map() };
+  }
+  const byParent = new Map();
+  const stats = new Map();
+  for (const name of entries) {
+    const s = readProcStat(Number(name));
+    if (!s) continue;
+    stats.set(s.pid, s);
+    if (!byParent.has(s.ppid)) byParent.set(s.ppid, []);
+    byParent.get(s.ppid).push(s.pid);
+  }
+  return { byParent, stats };
+}
+
+function collectTree(rootPid, tree) {
+  const out = [];
+  const stack = [rootPid];
+  while (stack.length) {
+    const pid = stack.pop();
+    if (!pid || out.includes(pid)) continue;
+    out.push(pid);
+    for (const child of tree.byParent.get(pid) || []) stack.push(child);
+  }
+  return out;
+}
+
+function readNet() {
+  try {
+    const raw = fs.readFileSync('/proc/net/dev', 'utf8');
+    let rx = 0;
+    let tx = 0;
+    for (const line of raw.split('\n').slice(2)) {
+      const idx = line.indexOf(':');
+      if (idx < 0) continue;
+      const name = line.slice(0, idx).trim();
+      if (name === 'lo') continue;
+      const nums = line.slice(idx + 1).trim().split(/\s+/).map(Number);
+      rx += nums[0] || 0;
+      tx += nums[8] || 0;
+    }
+    return { rx, tx };
+  } catch {
+    return { rx: 0, tx: 0 };
+  }
+}
+
+function createStats({ db, dataDir, manager, broadcast }) {
+  const history = new Map(); // slug -> [{t, cpu, mem}]
+  const lastCpu = new Map(); // slug -> {ticks, at}
+  const diskCache = new Map(); // slug -> {bytes, at}
+  const host = { rx: 0, tx: 0, rxTotal: 0, txTotal: 0, rxRate: 0, txRate: 0, at: Date.now() };
+  let last = { apps: {}, host: {} };
+  let timer = null;
+
+  async function diskUsage(slug) {
+    const cached = diskCache.get(slug);
+    if (cached && Date.now() - cached.at < 15000) return cached.bytes;
+    const dir = path.join(dataDir, 'apps', slug);
+    const bytes = await new Promise((resolve) => {
+      execFile('du', ['-sb', dir], { timeout: 15000 }, (err, stdout) => {
+        if (err) return resolve(cached?.bytes || 0);
+        const n = Number(String(stdout).split(/\s+/)[0]);
+        resolve(Number.isFinite(n) ? n : 0);
+      });
+    });
+    diskCache.set(slug, { bytes, at: Date.now() });
+    return bytes;
+  }
+
+  async function sample() {
+    const now = Date.now();
+    const tree = buildTree();
+    const apps = db.prepare('SELECT id, slug, name, port, mem_limit, disk_limit, node_version FROM apps').all();
+    const out = {};
+    const prevNet = readNet();
+    if (host.at) {
+      const dt = Math.max(0.5, (now - host.at) / 1000);
+      if (prevNet.rx >= host.rx) host.rxRate = Math.max(0, (prevNet.rx - host.rx) / dt);
+      if (prevNet.tx >= host.tx) host.txRate = Math.max(0, (prevNet.tx - host.tx) / dt);
+    }
+    host.rxTotal += Math.max(0, prevNet.rx - host.rx);
+    host.txTotal += Math.max(0, prevNet.tx - host.tx);
+    host.rx = prevNet.rx;
+    host.tx = prevNet.tx;
+    host.at = now;
+
+    const updates = {};
+    for (const app of apps) {
+      const st = manager.states.get(app.slug);
+      const running = st && st.child && st.pid;
+      if (!running) {
+        const mem = 0;
+        const entry = { cpu: 0, mem, disk: diskCache.get(app.slug)?.bytes || 0, uptime: 0, pid: null, status: st?.status || 'stopped' };
+        out[app.slug] = entry;
+        push(app.slug, now, 0, 0);
+        continue;
+      }
+      const pids = collectTree(st.pid, tree);
+      let ticks = 0;
+      let rss = 0;
+      for (const pid of pids) {
+        const s = tree.stats.get(pid);
+        if (s) ticks += s.ticks;
+        rss += readRss(pid);
+      }
+      const prev = lastCpu.get(app.slug);
+      let cpu = 0;
+      if (prev && now > prev.at) {
+        const dt = (now - prev.at) / 1000;
+        cpu = ((ticks - prev.ticks) / 100 / dt) * 100;
+      }
+      cpu = Math.max(0, Math.min(100, Math.round(cpu * 10) / 10));
+      lastCpu.set(app.slug, { ticks, at: now });
+      const disk = await diskUsage(app.slug);
+      const entry = {
+        cpu,
+        mem: rss,
+        disk,
+        uptime: st.startedAt ? now - st.startedAt : 0,
+        pid: st.pid,
+        status: st.status,
+      };
+      out[app.slug] = entry;
+      push(app.slug, now, cpu, rss);
+      updates[app.slug] = { t: now, cpu, mem: rss };
+    }
+
+    // Bersihkan app yang sudah dihapus.
+    for (const slug of history.keys()) {
+      if (!out[slug]) {
+        history.delete(slug);
+        lastCpu.delete(slug);
+      }
+    }
+
+    last = { apps: out, host: { ...host } };
+    broadcast({ type: 'stats', apps: out, host: last.host, sample: updates });
+  }
+
+  function push(slug, t, cpu, mem) {
+    let list = history.get(slug);
+    if (!list) {
+      list = [];
+      history.set(slug, list);
+    }
+    list.push({ t, cpu, mem });
+    if (list.length > 150) list.splice(0, list.length - 150);
+  }
+
+  function start() {
+    if (timer) return;
+    sample().catch(() => {});
+    timer = setInterval(() => sample().catch(() => {}), 2000);
+    timer.unref?.();
+  }
+
+  function stop() {
+    if (timer) clearInterval(timer);
+    timer = null;
+  }
+
+  function snapshot() {
+    return {
+      apps: last.apps,
+      host: last.host,
+      history: Object.fromEntries(history),
+    };
+  }
+
+  return { start, stop, snapshot, diskUsage };
+}
+
+module.exports = { createStats };

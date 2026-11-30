@@ -1,0 +1,406 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { ensureDir, parseEnv, tailFile } = require('./util');
+
+function createProcessManager({ db, dataDir, runtimes, broadcast, audit }) {
+  const logsDir = ensureDir(path.join(dataDir, 'logs'));
+  const appsDir = ensureDir(path.join(dataDir, 'apps'));
+  const states = new Map();
+  const queue = new Map();
+
+  function appRoot(slug) {
+    return path.join(appsDir, slug);
+  }
+
+  function logFile(slug) {
+    return path.join(logsDir, `${slug}.log`);
+  }
+
+  function timestamp() {
+    return new Date().toLocaleTimeString('id-ID', { hour12: false, timeZone: 'Asia/Jakarta' });
+  }
+
+  function ensureState(app) {
+    let st = states.get(app.slug);
+    if (!st) {
+      st = {
+        slug: app.slug,
+        status: 'stopped',
+        child: null,
+        pid: null,
+        startedAt: null,
+        stopping: false,
+        intentional: false,
+        restartTimer: null,
+        retries: 0,
+        exitCode: null,
+        ring: [],
+        lastError: null,
+      };
+      states.set(app.slug, st);
+      const history = tailFile(logFile(app.slug), 800);
+      for (const line of history) {
+        if (!line) continue;
+        const idx = line.indexOf('\t');
+        st.ring.push(
+          idx > 0
+            ? { t: line.slice(0, idx), text: line.slice(idx + 1) }
+            : { t: new Date().toISOString(), text: line }
+        );
+      }
+    }
+    return st;
+  }
+
+  function flush(slug) {
+    const items = queue.get(slug);
+    if (!items || !items.length) return;
+    queue.delete(slug);
+    broadcast({ type: 'log', slug, lines: items });
+  }
+
+  const flushTimer = setInterval(() => {
+    for (const slug of queue.keys()) flush(slug);
+  }, 120);
+  flushTimer.unref?.();
+
+  function append(slug, text, source = 'app') {
+    const st = states.get(slug);
+    if (!st) return;
+    const clean = String(text).replace(/\r/g, '');
+    const parts = clean.split('\n');
+    if (parts.length && parts[parts.length - 1] === '') parts.pop();
+    for (const raw of parts) {
+      const entry = { t: new Date().toISOString(), text: raw, source };
+      st.ring.push(entry);
+      if (st.ring.length > 3000) st.ring.splice(0, st.ring.length - 3000);
+      const list = queue.get(slug) || [];
+      list.push(entry);
+      queue.set(slug, list);
+      try {
+        fs.appendFileSync(logFile(slug), `${entry.t}\t${raw}\n`);
+      } catch {}
+    }
+    if (parts.length) flush(slug);
+  }
+
+  function daemon(slug, text) {
+    append(slug, `[daemon] ${text}`, 'daemon');
+  }
+
+  function publicState(st) {
+    return {
+      slug: st.slug,
+      status: st.status,
+      pid: st.pid,
+      startedAt: st.startedAt,
+      exitCode: st.exitCode,
+      retries: st.retries,
+      lastError: st.lastError,
+    };
+  }
+
+  function emitStatus(st) {
+    broadcast({ type: 'app-status', app: publicState(st) });
+  }
+
+  function loadApp(slug) {
+    return db.prepare('SELECT * FROM apps WHERE slug = ?').get(slug);
+  }
+
+  async function start(slug, { reason = 'manual' } = {}) {
+    const app = loadApp(slug);
+    if (!app) throw new Error('Aplikasi tidak ditemukan');
+    const st = ensureState(app);
+    if (st.child && (st.status === 'running' || st.status === 'starting')) {
+      return publicState(st);
+    }
+    if (st.restartTimer) {
+      clearTimeout(st.restartTimer);
+      st.restartTimer = null;
+    }
+    st.stopping = false;
+    st.intentional = false;
+    st.status = 'starting';
+    st.startedAt = Date.now();
+    st.exitCode = null;
+    st.lastError = null;
+    emitStatus(st);
+    append(slug, `[daemon] Memulai ${app.name} · Node.js ${app.node_version} · port ${app.port}`, 'daemon');
+
+    let runtime;
+    try {
+      runtime = await runtimes.ensureVersion(app.node_version);
+    } catch (err) {
+      st.status = 'crashed';
+      st.lastError = err.message;
+      append(slug, `[daemon] Gagal menyiapkan runtime: ${err.message}`, 'daemon');
+      emitStatus(st);
+      if (app.auto_restart) scheduleRestart(app, st);
+      return publicState(st);
+    }
+
+    if (st.stopping) {
+      st.status = 'stopped';
+      emitStatus(st);
+      return publicState(st);
+    }
+
+    const root = appRoot(app.slug);
+    ensureDir(root);
+    const env = {
+      ...process.env,
+      ...parseEnv(app.env),
+      PORT: String(app.port),
+      HOST: '127.0.0.1',
+      NODE_ENV: parseEnv(app.env).NODE_ENV || 'production',
+      PATH: `${path.join(runtime.dir, 'bin')}:${path.join(root, 'node_modules', '.bin')}:${
+        process.env.PATH || ''
+      }`,
+      NODEPANEL_APP: app.slug,
+      NODEPANEL_DATA: dataDir,
+    };
+
+    let child;
+    try {
+      child = spawn('/bin/sh', ['-c', `exec ${app.start_command}`], {
+        cwd: root,
+        env,
+        detached: true,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    } catch (err) {
+      st.status = 'crashed';
+      st.lastError = err.message;
+      append(slug, `[daemon] Gagal menjalankan proses: ${err.message}`, 'daemon');
+      emitStatus(st);
+      return publicState(st);
+    }
+
+    st.child = child;
+    st.pid = child.pid;
+    st.status = 'running';
+
+    child.stdout.on('data', (buf) => append(slug, buf.toString(), 'stdout'));
+    child.stderr.on('data', (buf) => append(slug, buf.toString(), 'stderr'));
+    child.stdin.on('error', () => {});
+    child.on('error', (err) => {
+      st.lastError = err.message;
+      append(slug, `[daemon] ${err.message}`, 'daemon');
+    });
+    child.on('exit', (code, signal) => {
+      const wasIntentional = st.intentional || st.stopping;
+      st.child = null;
+      st.pid = null;
+      st.exitCode = code;
+      if (wasIntentional) {
+        st.status = 'stopped';
+        append(slug, `[daemon] Proses dihentikan${signal ? ` (${signal})` : ''}`, 'daemon');
+      } else {
+        st.status = 'crashed';
+        append(
+          slug,
+          `[daemon] Proses berhenti tak terduga${code !== null ? ` · exit ${code}` : ''}${
+            signal ? ` · ${signal}` : ''
+          }`,
+          'daemon'
+        );
+        if (app.auto_restart) scheduleRestart(app, st);
+      }
+      emitStatus(st);
+      audit.log({ appId: app.id, action: wasIntentional ? 'app.stop' : 'app.crash', detail: app.name });
+    });
+    emitStatus(st);
+    audit.log({
+      appId: app.id,
+      action: reason === 'boot' ? 'app.boot' : 'app.start',
+      detail: `${app.name} · port ${app.port}`,
+    });
+    return publicState(st);
+  }
+
+  function scheduleRestart(app, st) {
+    if (st.restartTimer) return;
+    st.retries += 1;
+    const delay = Math.min(3000 * st.retries, 30000);
+    append(
+      app.slug,
+      `[daemon] Restart otomatis dalam ${(delay / 1000).toFixed(0)} dtk (percobaan ${st.retries})`,
+      'daemon'
+    );
+    st.restartTimer = setTimeout(async () => {
+      st.restartTimer = null;
+      const fresh = loadApp(app.slug);
+      if (!fresh || !fresh.auto_restart) return;
+      if (st.stopping) return;
+      try {
+        await start(app.slug, { reason: 'auto-restart' });
+      } catch (err) {
+        append(app.slug, `[daemon] Restart gagal: ${err.message}`, 'daemon');
+      }
+    }, delay);
+    st.restartTimer.unref?.();
+  }
+
+  function waitExit(st, timeout = 8000) {
+    return new Promise((resolve) => {
+      if (!st.child) return resolve();
+      const timer = setTimeout(() => resolve(), timeout);
+      st.child.once('exit', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+
+  async function stop(slug, { force = false } = {}) {
+    const app = loadApp(slug);
+    if (!app) throw new Error('Aplikasi tidak ditemukan');
+    const st = ensureState(app);
+    if (st.restartTimer) {
+      clearTimeout(st.restartTimer);
+      st.restartTimer = null;
+    }
+    if (!st.child) {
+      st.status = 'stopped';
+      emitStatus(st);
+      return publicState(st);
+    }
+    st.intentional = true;
+    st.stopping = true;
+    st.status = 'stopping';
+    emitStatus(st);
+    const sig = force ? 'SIGKILL' : 'SIGTERM';
+    append(slug, `[daemon] ${force ? 'Membunuh' : 'Menghentikan'} proses (${sig})…`, 'daemon');
+    try {
+      process.kill(-st.child.pid, sig);
+    } catch {
+      try {
+        st.child.kill(sig);
+      } catch {}
+    }
+    await waitExit(st, force ? 3000 : 8000);
+    if (st.child) {
+      try {
+        process.kill(-st.child.pid, 'SIGKILL');
+      } catch {}
+      await waitExit(st, 3000);
+    }
+    if (st.child) st.child = null;
+    st.pid = null;
+    st.status = 'stopped';
+    st.stopping = false;
+    emitStatus(st);
+    audit.log({ appId: app.id, action: force ? 'app.kill' : 'app.stop', detail: app.name });
+    return publicState(st);
+  }
+
+  async function restart(slug) {
+    const st = states.get(slug);
+    append(slug, '[daemon] Restart diminta…', 'daemon');
+    if (st?.child) await stop(slug);
+    return start(slug, { reason: 'restart' });
+  }
+
+  function sendInput(slug, line) {
+    const app = loadApp(slug);
+    if (!app) throw new Error('Aplikasi tidak ditemukan');
+    const st = ensureState(app);
+    if (!st.child || !st.child.stdin || !st.child.stdin.writable) {
+      throw new Error('Proses tidak sedang berjalan.');
+    }
+    append(slug, `$ ${line}`, 'input');
+    st.child.stdin.write(`${line}\n`);
+  }
+
+  function history(slug, limit = 1500) {
+    const app = loadApp(slug);
+    if (!app) throw new Error('Aplikasi tidak ditemukan');
+    const st = ensureState(app);
+    return st.ring.slice(-limit);
+  }
+
+  function status(slug) {
+    const app = loadApp(slug);
+    if (!app) return null;
+    return publicState(ensureState(app));
+  }
+
+  function allStatus() {
+    const out = {};
+    for (const app of db.prepare('SELECT slug FROM apps').all()) {
+      out[app.slug] = publicState(ensureState(app));
+    }
+    return out;
+  }
+
+  function clearLogs(slug) {
+    const st = states.get(slug);
+    if (st) {
+      st.ring = [];
+      queue.delete(slug);
+    }
+    try {
+      fs.rmSync(logFile(slug), { force: true });
+    } catch {}
+    append(slug, '[daemon] Log dibersihkan.', 'daemon');
+  }
+
+  function forget(slug) {
+    const st = states.get(slug);
+    if (st?.restartTimer) clearTimeout(st.restartTimer);
+    if (st?.child) {
+      try {
+        process.kill(-st.child.pid, 'SIGKILL');
+      } catch {}
+    }
+    states.delete(slug);
+    try {
+      fs.rmSync(logFile(slug), { force: true });
+    } catch {}
+  }
+
+  async function startAll() {
+    const apps = db.prepare('SELECT * FROM apps WHERE auto_start = 1').all();
+    for (const app of apps) {
+      try {
+        await start(app.slug, { reason: 'boot' });
+      } catch (err) {
+        append(app.slug, `[daemon] Gagal start saat boot: ${err.message}`, 'daemon');
+      }
+    }
+  }
+
+  function shutdown() {
+    for (const st of states.values()) {
+      if (st.restartTimer) clearTimeout(st.restartTimer);
+      if (st.child) {
+        try {
+          process.kill(-st.child.pid, 'SIGTERM');
+        } catch {}
+      }
+    }
+  }
+
+  return {
+    start,
+    stop,
+    restart,
+    sendInput,
+    history,
+    status,
+    allStatus,
+    clearLogs,
+    forget,
+    startAll,
+    shutdown,
+    append,
+    logFile,
+    appRoot,
+    states,
+  };
+}
+
+module.exports = { createProcessManager };

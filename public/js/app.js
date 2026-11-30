@@ -1,0 +1,580 @@
+import {
+  state,
+  api,
+  loadSession,
+  connectWS,
+  refreshApps,
+  setActive,
+  activeApp,
+  navigate,
+  parseRoute,
+  download,
+} from './api.js';
+import { icon, esc, initials, toast, modal, copyText, fmtUptime } from './ui.js';
+
+const APP_PAGES = new Set([
+  'konsol',
+  'file',
+  'database',
+  'jadwal',
+  'backup',
+  'jaringan',
+  'startup',
+  'pengguna',
+]);
+
+const PAGE_LABEL = {
+  konsol: 'Konsol',
+  file: 'File',
+  database: 'Database',
+  jadwal: 'Jadwal',
+  pengguna: 'Pengguna',
+  backup: 'Backup',
+  jaringan: 'Jaringan',
+  startup: 'Startup',
+  pengaturan: 'Pengaturan',
+  server: 'Semua Server',
+  node: 'Node',
+  template: 'Template (Egg)',
+  admin: 'Admin',
+};
+
+const NAV = [
+  {
+    group: 'Server',
+    items: [
+      ['konsol', 'Konsol', 'terminal'],
+      ['file', 'File', 'folder'],
+      ['database', 'Database', 'database'],
+      ['jadwal', 'Jadwal', 'clock'],
+      ['pengguna', 'Pengguna', 'users'],
+      ['backup', 'Backup', 'backup'],
+      ['jaringan', 'Jaringan', 'network'],
+      ['startup', 'Startup', 'play'],
+      ['pengaturan', 'Pengaturan', 'settings'],
+    ],
+  },
+  {
+    group: 'Administrasi',
+    items: [
+      ['server', 'Semua Server', 'servers'],
+      ['node', 'Node', 'hexagon'],
+      ['template', 'Template (Egg)', 'layers'],
+      ['admin', 'Admin', 'shield'],
+    ],
+  },
+];
+
+const PAGE_MODULES = {
+  konsol: () => import('./pages/console.js'),
+  file: () => import('./pages/files.js'),
+  database: () => import('./pages/database.js'),
+  jadwal: () => import('./pages/schedules.js'),
+  pengguna: () => import('./pages/users.js'),
+  backup: () => import('./pages/backups.js'),
+  jaringan: () => import('./pages/network.js'),
+  startup: () => import('./pages/startup.js'),
+  pengaturan: () => import('./pages/settings.js'),
+  server: () => import('./pages/servers.js'),
+  node: () => import('./pages/nodes.js'),
+  template: () => import('./pages/templates.js'),
+  admin: () => import('./pages/admin.js'),
+};
+
+let currentCleanup = null;
+let currentPage = '';
+
+async function boot() {
+  document.body.innerHTML = '<div class="login-page"><div class="muted">Memuat NodePanel…</div></div>';
+  try {
+    await loadSession();
+  } catch {
+    window.location.href = '/login';
+    return;
+  }
+  await refreshApps().catch(() => {});
+  connectWS();
+  renderShell();
+  window.addEventListener('hashchange', route);
+  await route();
+}
+
+function sidebarHtml() {
+  const app = activeApp();
+  const node = state.nodes[0];
+  const me = state.user || { name: 'Administrator', role: 'admin' };
+  return `
+  <aside class="side">
+    <a class="brand" href="#/konsol">${icon('brand', 'width:28px;height:28px')}${esc(state.settings.panel_name || 'NodePanel')}</a>
+    <button class="srv" id="srvSwitch" aria-haspopup="menu">
+      <span>Server aktif</span>
+      <b>${esc(app ? app.name : 'Belum ada server')}</b>
+      <span>${app ? `Node.js ${esc(app.runtime_version)} · ${esc(app.node?.name || node?.name || 'sg-01')}` : 'Buat server untuk mulai'}</span>
+    </button>
+    <nav class="nav" aria-label="Navigasi utama">
+      ${NAV.map(
+        (group) => `
+        <span class="grp">${group.group}</span>
+        ${group.items
+          .map(
+            ([key, label, ico]) =>
+              `<a href="#/${key}" data-nav="${key}" class="${currentPage === key ? 'on' : ''}"${
+                currentPage === key ? ' aria-current="page"' : ''
+              }>${icon(ico)}${label}</a>`
+          )
+          .join('')}`
+      ).join('')}
+    </nav>
+    <div class="me">
+      <span class="av">${esc(initials(me.name))}</span>
+      <div><b>${esc(me.name)}</b><span>${me.role === 'admin' ? 'Administrator' : 'Operator'}</span></div>
+      <button class="ib" id="logoutBtn" aria-label="Keluar" title="Keluar">${icon('logout')}</button>
+    </div>
+  </aside>`;
+}
+
+function topbarHtml() {
+  return `
+  <header class="top">
+    <nav class="crumb" aria-label="Breadcrumb" id="crumb"></nav>
+    <div class="searchwrap dropdown" id="searchWrap">
+      <label class="search">${icon('search')}<input type="search" id="globalSearch" placeholder="Cari server, file, atau perintah…" aria-label="Cari" autocomplete="off"></label>
+    </div>
+    <div class="dropdown" id="bellWrap">
+      <button class="ib" id="bellBtn" aria-label="Notifikasi">${icon('bell')}<span class="notif-dot"></span></button>
+    </div>
+    <button class="pill" id="nodePill">Node ${esc(state.nodes[0]?.name || 'sg-01')} · Online</button>
+  </header>`;
+}
+
+function renderShell() {
+  document.body.innerHTML = `
+    <div class="app">
+      ${sidebarHtml()}
+      <main class="main">
+        ${topbarHtml()}
+        <div class="view" id="view"></div>
+      </main>
+    </div>`;
+  document.getElementById('logoutBtn').addEventListener('click', async () => {
+    try {
+      await api('/api/auth/logout', { method: 'POST', body: {} });
+    } catch {}
+    window.location.href = '/login';
+  });
+  document.getElementById('srvSwitch').addEventListener('click', (e) => {
+    e.stopPropagation();
+    openServerSwitch(e.currentTarget);
+  });
+  document.getElementById('nodePill').addEventListener('click', openTunnelModal);
+  document.getElementById('bellBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    openNotifications(e.currentTarget.parentElement);
+  });
+  setupSearch();
+}
+
+function setCrumb() {
+  const el = document.getElementById('crumb');
+  if (!el) return;
+  const app = activeApp();
+  if (APP_PAGES.has(currentPage) && app) {
+    el.innerHTML = `Server / ${esc(app.name)} / <b>${esc(PAGE_LABEL[currentPage])}</b>`;
+  } else {
+    el.innerHTML = `Panel / <b>${esc(PAGE_LABEL[currentPage] || 'Konsol')}</b>`;
+  }
+  document.querySelectorAll('[data-nav]').forEach((a) => {
+    const on = a.dataset.nav === currentPage;
+    a.classList.toggle('on', on);
+    if (on) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+}
+
+function updateSidebar() {
+  const app = activeApp();
+  const srv = document.getElementById('srvSwitch');
+  if (!srv) return;
+  const b = srv.querySelector('b');
+  const span = srv.querySelectorAll('span')[1];
+  if (b) b.textContent = app ? app.name : 'Belum ada server';
+  if (span) span.textContent = app
+    ? `Node.js ${app.runtime_version} · ${app.node?.name || 'sg-01'}`
+    : 'Buat server untuk mulai';
+}
+
+async function route() {
+  const { page } = parseRoute();
+  currentPage = PAGE_LABEL[page] ? page : 'konsol';
+  const view = document.getElementById('view');
+  if (!view) return;
+  setCrumb();
+  if (typeof currentCleanup === 'function') {
+    try {
+      currentCleanup();
+    } catch {}
+  }
+  currentCleanup = null;
+  view.innerHTML = `<div class="card" style="padding:32px"><span class="muted small">Memuat ${esc(PAGE_LABEL[currentPage])}…</span></div>`;
+  try {
+    await refreshApps();
+  } catch {}
+  updateSidebar();
+  const loader = PAGE_MODULES[currentPage];
+  try {
+    const mod = await loader();
+    view.innerHTML = '';
+    const cleanup = await mod.mount(view, { setCrumb, refreshChrome });
+    currentCleanup = cleanup || null;
+  } catch (err) {
+    console.error(err);
+    view.innerHTML = `<div class="card"><div class="empty">${icon('warning', 'width:26px;height:26px')}<h2>Gagal memuat halaman</h2><p>${esc(err.message)}</p><button class="btn" onclick="location.reload()">Muat ulang</button></div></div>`;
+  }
+}
+
+function refreshChrome() {
+  updateSidebar();
+  setCrumb();
+  const side = document.querySelector('.side');
+  if (side) {
+    const navHtml = side.querySelector('.nav');
+    if (navHtml) {
+      navHtml.innerHTML = NAV.map(
+        (group) => `
+        <span class="grp">${group.group}</span>
+        ${group.items
+          .map(
+            ([key, label, ico]) =>
+              `<a href="#/${key}" data-nav="${key}" class="${currentPage === key ? 'on' : ''}">${icon(ico)}${label}</a>`
+          )
+          .join('')}`
+      ).join('');
+      setCrumb();
+    }
+  }
+}
+
+function closePopups(except = null) {
+  document.querySelectorAll('.pop').forEach((p) => {
+    if (p !== except) p.remove();
+  });
+}
+
+function openServerSwitch(anchor) {
+  closePopups();
+  const rect = anchor.getBoundingClientRect();
+  const pop = document.createElement('div');
+  pop.className = 'pop left';
+  pop.style.minWidth = `${Math.max(280, rect.width)}px`;
+  pop.innerHTML = `
+    <div class="pop-head"><span>Server</span><span>${state.apps.length}</span></div>
+    ${state.apps
+      .map(
+        (a) => `<button class="pop-item" data-slug="${esc(a.slug)}">
+          <span class="dot${a.running ? '' : ' off'}" style="margin:0 4px"></span>
+          <span class="grow"><b>${esc(a.name)}</b><small>${esc(a.template_short)} · port ${a.port} · ${a.status}</small></span>
+          ${a.slug === state.activeSlug ? icon('check') : ''}
+        </button>`
+      )
+      .join('')}
+    ${state.apps.length ? '<div class="pop-sep"></div>' : ''}
+    <button class="pop-item" data-action="create">${icon('plus')}<span class="grow"><b>Buat server baru</b><small>Pilih template Node.js</small></span></button>
+    <button class="pop-item" data-action="all">${icon('servers')}<span class="grow"><b>Semua server</b><small>Lihat dan kelola semua</small></span></button>`;
+  anchor.parentElement.style.position = 'relative';
+  pop.style.position = 'fixed';
+  pop.style.left = `${rect.left}px`;
+  pop.style.top = `${rect.bottom + 8}px`;
+  pop.style.right = 'auto';
+  document.body.appendChild(pop);
+  pop.addEventListener('click', async (e) => {
+    const item = e.target.closest('[data-slug],[data-action]');
+    if (!item) return;
+    if (item.dataset.slug) {
+      setActive(item.dataset.slug);
+      closePopups();
+      await route();
+      navigate('#/konsol');
+    } else if (item.dataset.action === 'create') {
+      closePopups();
+      const { openCreateServer } = await import('./create.js');
+      openCreateServer();
+    } else if (item.dataset.action === 'all') {
+      closePopups();
+      navigate('#/server');
+    }
+  });
+  setTimeout(() => {
+    const off = (ev) => {
+      if (!pop.contains(ev.target) && ev.target !== anchor) {
+        pop.remove();
+        document.removeEventListener('mousedown', off);
+      }
+    };
+    document.addEventListener('mousedown', off);
+  }, 30);
+}
+
+function setupSearch() {
+  const wrap = document.getElementById('searchWrap');
+  const input = document.getElementById('globalSearch');
+  if (!wrap || !input) return;
+  let timer = null;
+  let results = { apps: [], files: [] };
+  let pop = null;
+  const close = () => {
+    if (pop) {
+      pop.remove();
+      pop = null;
+    }
+  };
+  const render = () => {
+    close();
+    if (!results.apps.length && !results.files.length) {
+      if (input.value.trim().length > 1) {
+        pop = document.createElement('div');
+        pop.className = 'pop';
+        pop.style.left = '0';
+        pop.style.right = 'auto';
+        pop.innerHTML = '<div class="pop-head">Tidak ada hasil</div>';
+        wrap.appendChild(pop);
+      }
+      return;
+    }
+    pop = document.createElement('div');
+    pop.className = 'pop';
+    pop.style.left = '0';
+    pop.style.right = 'auto';
+    pop.style.width = '100%';
+    pop.innerHTML = `
+      ${results.apps.length ? '<div class="pop-head">Server</div>' : ''}
+      ${results.apps
+        .map(
+          (a) => `<button class="pop-item" data-app="${esc(a.slug)}"><span class="dot${a.status === 'running' ? '' : ' off'}"></span><span class="grow"><b>${esc(a.name)}</b><small>${esc(a.status)} · port ${a.port}</small></span></button>`
+        )
+        .join('')}
+      ${results.files.length ? '<div class="pop-head">File di server aktif</div>' : ''}
+      ${results.files
+        .map(
+          (f) => `<button class="pop-item" data-file="${esc(f.path)}">${icon(f.type === 'dir' ? 'folder' : 'file')}<span class="grow"><b>${esc(f.name)}</b><small>${esc(f.path)}</small></span></button>`
+        )
+        .join('')}`;
+    wrap.appendChild(pop);
+    pop.addEventListener('click', (e) => {
+      const appBtn = e.target.closest('[data-app]');
+      const fileBtn = e.target.closest('[data-file]');
+      if (appBtn) {
+        setActive(appBtn.dataset.app);
+        close();
+        input.value = '';
+        navigate('#/konsol');
+        route();
+      } else if (fileBtn) {
+        state.pendingFile = fileBtn.dataset.file;
+        close();
+        input.value = '';
+        navigate('#/file');
+      }
+    });
+  };
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (!q) {
+      close();
+      return;
+    }
+    timer = setTimeout(async () => {
+      try {
+        results = await api(`/api/search?q=${encodeURIComponent(q)}&app=${encodeURIComponent(state.activeSlug)}`);
+        render();
+      } catch {}
+    }, 220);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      input.value = '';
+      close();
+    }
+    if (e.key === 'Enter' && pop) {
+      const first = pop.querySelector('[data-app],[data-file]');
+      if (first) first.click();
+    }
+  });
+  document.addEventListener('mousedown', (e) => {
+    if (!wrap.contains(e.target)) close();
+  });
+}
+
+async function openNotifications(wrap) {
+  closePopups();
+  const existing = wrap.querySelector('.pop');
+  if (existing) {
+    existing.remove();
+    return;
+  }
+  let audit = [];
+  try {
+    const data = await api('/api/audit?limit=10');
+    audit = data.audit || [];
+  } catch {}
+  const pop = document.createElement('div');
+  pop.className = 'pop';
+  pop.innerHTML = `
+    <div class="pop-head"><span>Notifikasi</span><button class="tiny muted" id="markRead" style="background:none;border:0">Tandai dibaca</button></div>
+    ${
+      audit.length
+        ? audit
+            .map(
+              (a) => `<button class="pop-item" data-app-id="${esc(a.app_id || '')}">
+                ${icon(a.action.includes('crash') ? 'warning' : a.action.includes('backup') ? 'backup' : a.action.includes('login') ? 'key' : 'activity')}
+                <span class="grow"><b>${esc(actionLabel(a.action))}</b><small>${esc(a.detail || '')} · ${esc(a.user_name || 'sistem')}</small></span>
+                <small class="muted">${timeAgoShort(a.created_at)}</small>
+              </button>`
+            )
+            .join('')
+        : '<div class="empty" style="padding:24px"><p class="small">Belum ada aktivitas.</p></div>'} `;
+  wrap.appendChild(pop);
+  pop.querySelector('#markRead').addEventListener('click', () => {
+    const dot = wrap.querySelector('.notif-dot');
+    if (dot) dot.style.display = 'none';
+    pop.remove();
+  });
+  pop.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-app-id]');
+    if (!btn) return;
+    const app = state.apps.find((a) => a.id === btn.dataset.appId);
+    if (app) {
+      setActive(app.slug);
+      navigate('#/konsol');
+      route();
+    }
+    const dot = wrap.querySelector('.notif-dot');
+    if (dot) dot.style.display = 'none';
+    pop.remove();
+  });
+  const dot = wrap.querySelector('.notif-dot');
+  if (dot) dot.style.display = 'block';
+}
+
+function actionLabel(action) {
+  const map = {
+    'app.create': 'Server dibuat',
+    'app.boot': 'Server dinyalakan',
+    'app.start': 'Server dijalankan',
+    'app.stop': 'Server dihentikan',
+    'app.kill': 'Server dimatikan paksa',
+    'app.crash': 'Server berhenti tak terduga',
+    'app.restart': 'Server di-restart',
+    'app.delete': 'Server dihapus',
+    'app.update': 'Konfigurasi diperbarui',
+    'app.install': 'Dependency dipasang',
+    'file.write': 'File disimpan',
+    'file.upload': 'File diunggah',
+    'file.delete': 'File dihapus',
+    'file.rename': 'File diubah nama',
+    'file.mkdir': 'Folder dibuat',
+    'backup.create': 'Backup dibuat',
+    'backup.restore': 'Backup dipulihkan',
+    'backup.delete': 'Backup dihapus',
+    'backup.lock': 'Backup dikunci',
+    'backup.unlock': 'Backup dibuka',
+    'schedule.create': 'Jadwal dibuat',
+    'schedule.update': 'Jadwal diperbarui',
+    'schedule.delete': 'Jadwal dihapus',
+    'schedule.fire': 'Jadwal berjalan',
+    'schedule.run': 'Jadwal dijalankan manual',
+    'auth.login': 'Login',
+    'auth.logout': 'Logout',
+    'auth.failed': 'Percobaan login gagal',
+    'settings.update': 'Pengaturan diperbarui',
+    'tunnel.start': 'Tunnel dimulai',
+    'tunnel.stop': 'Tunnel dihentikan',
+    'tunnel.connect': 'Tunnel terhubung',
+    'tunnel.disconnect': 'Tunnel terputus',
+    'user.create': 'Pengguna ditambahkan',
+    'user.update': 'Pengguna diperbarui',
+    'user.delete': 'Pengguna dihapus',
+    'system.restart': 'Panel di-restart',
+    'db.write': 'Query database dijalankan',
+    'node.update': 'Node diperbarui',
+  };
+  return map[action] || action;
+}
+
+function timeAgoShort(iso) {
+  const diff = Date.now() - new Date(iso).getTime();
+  if (diff < 60000) return 'baru';
+  if (diff < 3600000) return `${Math.floor(diff / 60000)}m`;
+  if (diff < 86400000) return `${Math.floor(diff / 3600000)}j`;
+  return `${Math.floor(diff / 86400000)}h`;
+}
+
+async function openTunnelModal() {
+  let data = state.tunnel;
+  try {
+    data = await api('/api/tunnel');
+    state.tunnel = data;
+  } catch {}
+  const app = activeApp();
+  const publicApps = state.apps.filter((a) => a.public && a.running);
+  const body = document.createElement('div');
+  body.innerHTML = `
+    <div class="banner" style="margin-bottom:14px">
+      <span class="dot${data.status === 'running' ? '' : ' off'}"></span>
+      <div class="grow">
+        <b style="display:block">Cloudflare Quick Tunnel</b>
+        <span class="tiny muted">Status: ${esc(data.status)}${data.error ? ` · ${esc(data.error)}` : ''}</span>
+      </div>
+    </div>
+    ${
+      data.url
+        ? `<label class="fld"><span class="fl">Alamat publik panel</span><div class="tunnel-url">${esc(data.url)}</div></label>
+           <div class="row wrap" style="margin-bottom:14px"><button class="btn sm" id="copyTunnel">${icon('copy')} Salin</button><button class="btn sm" id="openTunnel">${icon('external')} Buka</button><button class="btn sm" id="restartTunnel">${icon('refresh')} Restart</button><button class="btn sm danger" id="stopTunnel">${icon('stop')} Hentikan</button></div>`
+        : `<div class="banner" style="margin-bottom:14px"><div class="grow small muted">Tunnel belum aktif. Jalankan Quick Tunnel agar panel bisa diakses dari internet.</div><button class="btn sm dk" id="startTunnel">${icon('play')} Aktifkan</button></div>`
+    }
+    ${
+      app && data.url
+        ? `<div class="kvline"><span>Alamat server aktif</span><b class="mono">${esc(app.public ? `${data.url}/s/${app.slug}/` : 'Tidak publik')}</b></div>`
+        : ''
+    }
+    <div class="kvline"><span>Server publik</span><b>${publicApps.length} dari ${state.apps.length}</b></div>
+    <p class="tiny muted" style="margin:12px 0 0">Quick Tunnel memakai subdomain acak trycloudflare.com yang berubah saat panel/tunnel di-restart. Untuk domain tetap, gunakan Named Tunnel Cloudflare.</p>`;
+  const m = modal({
+    title: 'Koneksi Publik',
+    body,
+    footer: [
+      { label: 'Tutup' },
+      {
+        label: 'Kelola jaringan',
+        cls: 'dk',
+        onClick: () => {
+          navigate('#/jaringan');
+        },
+      },
+    ],
+  });
+  const call = async (action) => {
+    try {
+      const res = await api(`/api/tunnel/${action}`, { method: 'POST', body: {} });
+      state.tunnel = res;
+      toast(`Tunnel: ${res.status}`, 'ok');
+      m.close();
+      openTunnelModal();
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  };
+  body.querySelector('#startTunnel')?.addEventListener('click', () => call('start'));
+  body.querySelector('#stopTunnel')?.addEventListener('click', () => call('stop'));
+  body.querySelector('#restartTunnel')?.addEventListener('click', () => call('restart'));
+  body.querySelector('#copyTunnel')?.addEventListener('click', () => copyText(data.url));
+  body.querySelector('#openTunnel')?.addEventListener('click', () => window.open(data.url, '_blank'));
+}
+
+// Perbarui status sidebar saat ada event dari server.
+window.addEventListener('np:apps', () => {
+  updateSidebar();
+  setCrumb();
+});
+
+boot();

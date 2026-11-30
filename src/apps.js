@@ -1,0 +1,287 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { ensureDir, randomId, slugify, isPortFree, pickFreePort } = require('./util');
+const { getTemplate, TEMPLATES } = require('./templates');
+
+function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl }) {
+  const appsDir = ensureDir(path.join(dataDir, 'apps'));
+  const backupsDir = ensureDir(path.join(dataDir, 'backups'));
+
+  function usedPorts(exceptSlug) {
+    return new Set(
+      db
+        .prepare('SELECT slug, port FROM apps')
+        .all()
+        .filter((a) => a.slug !== exceptSlug)
+        .map((a) => a.port)
+    );
+  }
+
+  function decorate(app) {
+    if (!app) return null;
+    const st = manager.states.get(app.slug);
+    const status = st?.status || 'stopped';
+    const tunnel = getTunnelUrl();
+    const node = db.prepare('SELECT * FROM nodes WHERE id = ?').get(app.node_id) || {
+      name: 'sg-01',
+      location: 'Singapura',
+    };
+    const template = getTemplate(app.template);
+    const backups = db
+      .prepare('SELECT COUNT(*) AS n FROM backups WHERE app_id = ?')
+      .get(app.id).n;
+    const runtime = runtimes.installedVersion(app.node_version);
+    return {
+      ...app,
+      auto_start: !!app.auto_start,
+      auto_restart: !!app.auto_restart,
+      public: !!app.public,
+      status,
+      running: status === 'running' || status === 'starting',
+      pid: st?.pid || null,
+      started_at: st?.startedAt || null,
+      uptime: st?.startedAt && st.child ? Date.now() - st.startedAt : 0,
+      node,
+      template_label: template.label,
+      template_short: template.short,
+      runtime_version: runtime || `${app.node_version}.x`,
+      address: `localhost:${app.port}`,
+      public_url: tunnel ? `${tunnel}/s/${app.slug}/` : '',
+      backup_count: backups,
+    };
+  }
+
+  function list() {
+    return db.prepare('SELECT * FROM apps ORDER BY created_at ASC').all().map(decorate);
+  }
+
+  function get(slug) {
+    return decorate(db.prepare('SELECT * FROM apps WHERE slug = ?').get(slug));
+  }
+
+  function requireApp(slug) {
+    const app = get(slug);
+    if (!app) {
+      const err = new Error('Aplikasi tidak ditemukan.');
+      err.status = 404;
+      throw err;
+    }
+    return app;
+  }
+
+  async function uniqueSlug(name) {
+    const base = slugify(name);
+    let slug = base;
+    let i = 1;
+    while (db.prepare('SELECT id FROM apps WHERE slug = ?').get(slug)) {
+      i += 1;
+      slug = `${base}-${i}`;
+    }
+    return slug;
+  }
+
+  async function choosePort(requested, exceptSlug) {
+    const used = usedPorts(exceptSlug);
+    if (requested) {
+      const port = Number(requested);
+      if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+        const err = new Error('Port harus 1024–65535.');
+        err.status = 400;
+        throw err;
+      }
+      if (used.has(port)) {
+        const err = new Error(`Port ${port} sudah dipakai aplikasi lain.`);
+        err.status = 409;
+        throw err;
+      }
+      if (!(await isPortFree(port))) {
+        const err = new Error(`Port ${port} sedang dipakai proses lain di sistem.`);
+        err.status = 409;
+        throw err;
+      }
+      return port;
+    }
+    let port = 3001;
+    while (used.has(port) || !(await isPortFree(port))) port += 1;
+    if (port > 65535) throw new Error('Tidak ada port kosong.');
+    return port;
+  }
+
+  async function create(input, user) {
+    const name = String(input.name || '').trim();
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{1,40}$/.test(name)) {
+      const err = new Error('Nama server 2–41 karakter (huruf, angka, spasi, titik, garis).');
+      err.status = 400;
+      throw err;
+    }
+    const template = getTemplate(input.template);
+    const nodeVersion = runtimes.SUPPORTED.includes(String(input.node_version))
+      ? String(input.node_version)
+      : '20';
+    const packageManager = ['npm', 'pnpm', 'yarn'].includes(input.package_manager)
+      ? input.package_manager
+      : 'npm';
+    const port = await choosePort(input.port);
+    const slug = await uniqueSlug(name);
+    const root = path.join(appsDir, slug);
+    ensureDir(root);
+    for (const [rel, content] of Object.entries(template.files)) {
+      const target = path.join(root, rel);
+      ensureDir(path.dirname(target));
+      let body = content;
+      if (rel === 'package.json') {
+        try {
+          const pkg = JSON.parse(body);
+          pkg.name = slug;
+          body = `${JSON.stringify(pkg, null, 2)}\n`;
+        } catch {}
+      }
+      fs.writeFileSync(target, body);
+    }
+    const mainFile = input.main_file ? String(input.main_file) : template.mainFile;
+    const startCommand = input.start_command ? String(input.start_command) : template.startCommand;
+    const envText = input.env !== undefined ? String(input.env) : template.files['.env'] || '';
+    const now = new Date().toISOString();
+    const id = randomId();
+    db.prepare(
+      `INSERT INTO apps (id, slug, name, template, node_version, package_manager, main_file, start_command, port, env, auto_start, auto_restart, public, node_id, cpu_limit, mem_limit, disk_limit, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      slug,
+      name,
+      template.id,
+      nodeVersion,
+      packageManager,
+      mainFile,
+      startCommand,
+      port,
+      envText,
+      input.auto_start === false ? 0 : 1,
+      input.auto_restart === false ? 0 : 1,
+      input.public === false ? 0 : 1,
+      'local',
+      1,
+      Number(input.mem_limit) || 1024,
+      Number(input.disk_limit) || 5120,
+      now,
+      now
+    );
+    audit.log({ appId: id, userId: user?.id, action: 'app.create', detail: `${name} · ${template.label}` });
+    const app = get(slug);
+
+    // Siapkan runtime + dependency + jalankan di latar belakang.
+    if (input.install !== false || input.start !== false) {
+      (async () => {
+        try {
+          manager.append(slug, `[daemon] Menyiapkan runtime Node.js ${nodeVersion}…`, 'daemon');
+          await runtimes.ensureVersion(nodeVersion);
+          manager.append(slug, `[daemon] Runtime Node.js ${runtimes.installedVersion(nodeVersion) || nodeVersion} siap`, 'daemon');
+          if (input.install !== false) {
+            await install(slug, user);
+          }
+          if (input.start !== false) {
+            await manager.start(slug);
+          }
+        } catch (err) {
+          manager.append(slug, `[daemon] Persiapan gagal: ${err.message}`, 'daemon');
+        }
+      })();
+    }
+    return app;
+  }
+
+  function update(slug, patch, user) {
+    const app = requireApp(slug);
+    const fields = [];
+    const values = [];
+    const map = {
+      name: (v) => String(v).trim(),
+      node_version: (v) => (runtimes.SUPPORTED.includes(String(v)) ? String(v) : app.node_version),
+      package_manager: (v) => (['npm', 'pnpm', 'yarn'].includes(v) ? v : app.package_manager),
+      main_file: (v) => String(v).trim(),
+      start_command: (v) => String(v).trim(),
+      env: (v) => String(v),
+      auto_start: (v) => (v ? 1 : 0),
+      auto_restart: (v) => (v ? 1 : 0),
+      public: (v) => (v ? 1 : 0),
+      cpu_limit: (v) => Math.max(1, Number(v) || 1),
+      mem_limit: (v) => Math.max(64, Number(v) || 1024),
+      disk_limit: (v) => Math.max(64, Number(v) || 5120),
+    };
+    for (const [key, fn] of Object.entries(map)) {
+      if (patch[key] !== undefined) {
+        fields.push(`${key} = ?`);
+        values.push(fn(patch[key]));
+      }
+    }
+    if (patch.port !== undefined && Number(patch.port) !== app.port) {
+      fields.push('port = ?');
+      values.push(Number(patch.port));
+    }
+    if (!fields.length) return app;
+    fields.push('updated_at = ?');
+    values.push(new Date().toISOString());
+    values.push(app.id);
+    db.prepare(`UPDATE apps SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+    audit.log({ appId: app.id, userId: user?.id, action: 'app.update', detail: app.name });
+    return get(slug);
+  }
+
+  function install(slug, user) {
+    const app = requireApp(slug);
+    return new Promise(async (resolve, reject) => {
+      let runtime;
+      try {
+        runtime = await runtimes.ensureVersion(app.node_version);
+      } catch (err) {
+        manager.append(slug, `[daemon] Runtime gagal disiapkan: ${err.message}`, 'daemon');
+        return reject(err);
+      }
+      const pm = app.package_manager;
+      const cmd =
+        pm === 'npm'
+          ? `${path.join(runtime.dir, 'bin', 'npm')} install --no-audit --no-fund`
+          : `${path.join(runtime.dir, 'bin', 'corepack')} ${pm} install`;
+      manager.append(slug, `[${pm}] $ ${pm} install`, 'pm');
+      const child = spawn('/bin/sh', ['-c', cmd], {
+        cwd: path.join(appsDir, slug),
+        env: {
+          ...process.env,
+          PATH: `${path.join(runtime.dir, 'bin')}:${process.env.PATH || ''}`,
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      child.stdout.on('data', (b) => manager.append(slug, b.toString(), pm));
+      child.stderr.on('data', (b) => manager.append(slug, b.toString(), pm));
+      child.on('error', (err) => {
+        manager.append(slug, `[${pm}] ${err.message}`, pm);
+        reject(err);
+      });
+      child.on('exit', (code) => {
+        manager.append(slug, `[${pm}] Selesai dengan kode ${code}`, pm);
+        audit.log({ appId: app.id, userId: user?.id, action: 'app.install', detail: `${app.name} · ${pm}` });
+        resolve({ code });
+      });
+    });
+  }
+
+  async function remove(slug, user) {
+    const app = requireApp(slug);
+    await manager.stop(slug, { force: true }).catch(() => {});
+    manager.forget(slug);
+    db.prepare('DELETE FROM apps WHERE id = ?').run(app.id);
+    try {
+      fs.rmSync(path.join(appsDir, slug), { recursive: true, force: true });
+      fs.rmSync(path.join(backupsDir, slug), { recursive: true, force: true });
+    } catch {}
+    audit.log({ userId: user?.id, action: 'app.delete', detail: app.name });
+  }
+
+  return { list, get, requireApp, create, update, install, remove, choosePort, TEMPLATES, appsDir, backupsDir };
+}
+
+module.exports = { createApps };
