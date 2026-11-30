@@ -37,7 +37,7 @@ export async function mount(root) {
         pill: appPill(app),
         actions: `<button class="btn" id="btnRefresh">${icon('refresh')} Muat ulang</button><button class="btn dk" id="btnNew">${icon('plus')} Backup baru</button>`,
       })}
-      <section class="stats" style="grid-template-columns:repeat(3,1fr)">
+      <section class="stats stats-3">
         <div class="card"><div class="sh"><span>Total backup</span>${icon('backup')}</div><b class="v">${backups.length}<small> / ${max}</small></b><p class="nt">${backups.filter((b) => b.locked).length} terkunci</p></div>
         <div class="card"><div class="sh"><span>Ukuran</span>${icon('disk')}</div><b class="v">${fmtBytes(total)}</b><p class="nt">tanpa node_modules</p></div>
         <div class="card"><div class="sh"><span>Terakhir</span>${icon('clock')}</div><b class="v" style="font-size:20px">${backups[0] ? fmtDateTime(backups[0].created_at) : '—'}</b><p class="nt">${backups[0] ? esc(backups[0].name) : 'belum ada backup'}</p></div>

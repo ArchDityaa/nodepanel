@@ -55,7 +55,7 @@ export async function mount(root) {
         pill: `<span class="tag">${apps.length} server</span>`,
         actions: `<button class="btn" id="btnRefresh">${icon('refresh')} Muat ulang</button><button class="btn dk" id="btnNew">${icon('plus')} Buat server</button>`,
       })}
-      <section class="stats" style="grid-template-columns:repeat(4,1fr)">
+      <section class="stats stats-4">
         <div class="card"><div class="sh"><span>Total server</span>${icon('servers')}</div><b class="v">${apps.length}</b><p class="nt">${publicCount} publik · ${apps.length - publicCount} privat</p></div>
         <div class="card"><div class="sh"><span>Berjalan</span>${icon('activity')}</div><b class="v">${running}<small> / ${apps.length}</small></b><div class="bar"><i style="width:${apps.length ? (running / apps.length) * 100 : 0}%"></i></div></div>
         <div class="card"><div class="sh"><span>Memori terpakai</span>${icon('memory')}</div><b class="v">${fmtBytes(totalMem)}</b><p class="nt">dari ${apps.length} proses</p></div>

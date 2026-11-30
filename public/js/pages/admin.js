@@ -134,7 +134,7 @@ export async function mount(root) {
         pill: `<span class="tag on">${icon('shield')} Administrator</span>`,
         actions: `<button class="btn" id="btnRefresh">${icon('refresh')} Muat ulang</button><button class="btn dk" id="btnClear">${icon('trash')} Bersihkan log</button>`,
       })}
-      <section class="stats" style="grid-template-columns:repeat(4,1fr)">
+      <section class="stats stats-4">
         <div class="card"><div class="sh"><span>Server</span>${icon('servers')}</div><b class="v">${apps}<small> / ${running} jalan</small></b><p class="nt">${running ? 'proses aktif' : 'tidak ada proses aktif'}</p></div>
         <div class="card"><div class="sh"><span>Akun</span>${icon('users')}</div><b class="v">${users.length}</b><p class="nt">${users.filter((u) => u.role === 'admin').length} administrator</p></div>
         <div class="card"><div class="sh"><span>Log audit</span>${icon('activity')}</div><b class="v">${audit.length}</b><p class="nt">100 terakhir dimuat</p></div>
