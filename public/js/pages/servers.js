@@ -10,6 +10,7 @@ import {
 } from '../ui.js';
 import { pageHead, statusTag } from './common.js';
 import { openCreateServer } from '../create.js';
+import { openImportServer } from '../import.js';
 
 export async function mount(root) {
   let query = '';
@@ -53,7 +54,7 @@ export async function mount(root) {
         title: 'Semua Server',
         desc: 'Pantau dan kelola seluruh server Node.js di node ini dari satu tampilan.',
         pill: `<span class="tag">${apps.length} server</span>`,
-        actions: `<button class="btn" id="btnRefresh">${icon('refresh')} Muat ulang</button><button class="btn dk" id="btnNew">${icon('plus')} Buat server</button>`,
+        actions: `<button class="btn" id="btnRefresh">${icon('refresh')} Muat ulang</button><button class="btn" id="btnImport">${icon('archive')} Import ZIP</button><button class="btn dk" id="btnNew">${icon('plus')} Buat server</button>`,
       })}
       <section class="stats stats-4">
         <div class="card"><div class="sh"><span>Total server</span>${icon('servers')}</div><b class="v">${apps.length}</b><p class="nt">${publicCount} publik · ${apps.length - publicCount} privat</p></div>
@@ -110,7 +111,7 @@ export async function mount(root) {
                   })
                   .join('')}</tbody>
               </table></div>`
-            : `<div class="empty">${icon('servers', 'width:26px;height:26px')}<h2>${query || filter !== 'all' ? 'Tidak ada server yang cocok' : 'Belum ada server'}</h2><p>${query || filter !== 'all' ? 'Ubah kata kunci atau filter untuk melihat server lain.' : 'Buat server Node.js pertama Anda dan mulai kelola prosesnya secara nyata.'}</p><button class="btn dk" id="btnEmptyNew">${icon('plus')} Buat server</button></div>`
+            : `<div class="empty">${icon('servers', 'width:26px;height:26px')}<h2>${query || filter !== 'all' ? 'Tidak ada server yang cocok' : 'Belum ada server'}</h2><p>${query || filter !== 'all' ? 'Ubah kata kunci atau filter untuk melihat server lain.' : 'Buat server Node.js pertama Anda, atau impor project dari arsip ZIP.'}</p><div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap"><button class="btn" id="btnEmptyImport">${icon('archive')} Import ZIP</button><button class="btn dk" id="btnEmptyNew">${icon('plus')} Buat server</button></div></div>`
         }
       </section>
       <section class="banner">
@@ -123,7 +124,9 @@ export async function mount(root) {
   function bind() {
     root.querySelector('#btnRefresh')?.addEventListener('click', load);
     root.querySelector('#btnNew')?.addEventListener('click', () => openCreateServer());
+    root.querySelector('#btnImport')?.addEventListener('click', () => openImportServer());
     root.querySelector('#btnEmptyNew')?.addEventListener('click', () => openCreateServer());
+    root.querySelector('#btnEmptyImport')?.addEventListener('click', () => openImportServer());
     root.querySelector('#srvSearch')?.addEventListener('input', (e) => {
       query = e.target.value;
       const pos = e.target.selectionStart;

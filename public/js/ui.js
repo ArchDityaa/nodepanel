@@ -53,6 +53,7 @@ export const ICONS = {
   rocket: '<path d="M14 3c4 1 7 4 7 7-2 5-7 9-12 11l-3-3C8 13 9 5 14 3z"/><circle cx="14.5" cy="9.5" r="1.8"/><path d="M6 18l-3 3M3 15l3 3"/>',
   bot: '<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9 16h6M2 12h2M20 12h2"/>',
   api: '<path d="M8 4h5l5 5v11H8zM13 4v5h5"/><path d="M11 13h4M11 16h4"/>',
+  archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 12h4M10 15h4"/>',
   clock2: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   filter: '<path d="M3 5h18l-7 8v6l-4-2v-4z"/>',
   sort: '<path d="M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4"/>',

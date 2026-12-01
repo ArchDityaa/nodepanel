@@ -71,6 +71,11 @@ export async function mount(root) {
             <label class="fld"><span class="fl">Retensi (hari)</span><input class="in mono" id="sRetention" type="number" min="1" max="3650" value="${Number(settings.backup_retention) || 30}"></label>
             <label class="fld"><span class="fl">Maks upload (MiB)</span><input class="in mono" id="sUpload" type="number" min="1" max="4096" value="${Number(settings.max_upload_mb) || 100}"></label>
           </div>
+          <div class="grid3" style="gap:12px">
+            <label class="fld"><span class="fl">Maks arsip import (MiB)</span><input class="in mono" id="sZipMb" type="number" min="1" max="8192" value="${Number(settings.max_zip_mb) || 512}"></label>
+            <label class="fld"><span class="fl">Maks entri arsip</span><input class="in mono" id="sZipEntries" type="number" min="1" max="200000" value="${Number(settings.max_zip_entries) || 5000}"></label>
+            <label class="fld"><span class="fl">Maks hasil ekstrak (MiB)</span><input class="in mono" id="sExtractMb" type="number" min="1" max="65536" value="${Number(settings.max_extract_mb) || 2048}"></label>
+          </div>
           <label class="sw" style="margin:2px 0 6px"><span>Aktifkan tunnel otomatis saat panel mulai</span><button class="tg ${settings.tunnel_auto ? 'on' : ''}" id="sTunnelAuto" role="switch" aria-checked="${settings.tunnel_auto ? 'true' : 'false'}"><i></i></button></label>
           <p class="tiny muted" style="margin:8px 0 0">Pengaturan berlaku untuk seluruh panel dan disimpan di database lokal.</p>
         </div>
@@ -186,6 +191,9 @@ export async function mount(root) {
       max_backups: Number(root.querySelector('#sMaxBackup').value) || 5,
       backup_retention: Number(root.querySelector('#sRetention').value) || 30,
       max_upload_mb: Number(root.querySelector('#sUpload').value) || 100,
+      max_zip_mb: Number(root.querySelector('#sZipMb').value) || 512,
+      max_zip_entries: Number(root.querySelector('#sZipEntries').value) || 5000,
+      max_extract_mb: Number(root.querySelector('#sExtractMb').value) || 2048,
       tunnel_auto: root.querySelector('#sTunnelAuto').classList.contains('on'),
     };
     try {

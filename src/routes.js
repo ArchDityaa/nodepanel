@@ -5,8 +5,9 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const busboy = require('busboy');
-const { safeJoin, isPortFree } = require('./util');
+const { safeJoin, isPortFree, randomId } = require('./util');
 const { TEMPLATES } = require('./templates');
+const { createArchive } = require('./archive');
 
 function createRoutes(ctx) {
   const {
@@ -31,6 +32,135 @@ function createRoutes(ctx) {
   } = ctx;
 
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+  const archive = createArchive({ dataDir, getSetting });
+  archive.cleanupTmp(0);
+
+  // Arsip yang sudah diunggah untuk wizard import (berlaku 15 menit).
+  const importTokens = new Map();
+  const importLocks = new Set();
+  const tokenTtl = 15 * 60 * 1000;
+  const tokenTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [token, entry] of importTokens) {
+      if (now - entry.createdAt > tokenTtl) {
+        importTokens.delete(token);
+        archive.cleanupFile(entry.file);
+      }
+    }
+  }, 60 * 1000);
+  tokenTimer.unref?.();
+
+  function withImportLock(key, fn) {
+    if (importLocks.has(key)) {
+      const err = new Error('Import lain sedang berjalan untuk server ini.');
+      err.status = 409;
+      throw err;
+    }
+    importLocks.add(key);
+    return Promise.resolve()
+      .then(fn)
+      .finally(() => importLocks.delete(key));
+  }
+
+  function takeToken(token, user) {
+    const entry = importTokens.get(String(token || ''));
+    if (!entry) {
+      const err = new Error('Sesi upload kedaluwarsa. Unggah ulang arsipnya.');
+      err.status = 410;
+      throw err;
+    }
+    if (entry.userId && user?.id && entry.userId !== user.id) {
+      const err = new Error('Arsip ini bukan milik sesi Anda.');
+      err.status = 403;
+      throw err;
+    }
+    importTokens.delete(String(token));
+    if (Date.now() - entry.createdAt > tokenTtl) {
+      archive.cleanupFile(entry.file);
+      const err = new Error('Sesi upload kedaluwarsa. Unggah ulang arsipnya.');
+      err.status = 410;
+      throw err;
+    }
+    return entry;
+  }
+
+  function importOptions(info, fields = {}) {
+    const pkg = info.package && !info.package.invalid ? info.package : null;
+    const stripRoot =
+      fields.strip_root === undefined ? !!info.stripRoot : String(fields.strip_root) !== '0' && fields.strip_root !== false;
+    const excludeNodeModules =
+      fields.exclude_node_modules === undefined
+        ? true
+        : String(fields.exclude_node_modules) !== '0' && fields.exclude_node_modules !== false;
+    return { pkg, stripRoot, excludeNodeModules };
+  }
+
+  function flag(value, fallback = true) {
+    if (value === undefined || value === null || value === '') return fallback;
+    return !(value === false || value === '0' || value === 0);
+  }
+
+  function quoteArg(value) {
+    const text = String(value || '');
+    if (/^[\w./@-]+$/.test(text)) return text;
+    return `'${text.replace(/'/g, `'\\''`)}'`;
+  }
+
+  async function extractIntoApp({
+    appData,
+    file,
+    info,
+    dest,
+    mode = 'merge',
+    stripRoot = true,
+    excludeNodeModules = true,
+    user,
+    backup = false,
+    restart,
+  }) {
+    const slug = appData.slug;
+    const wasRunning = !!(manager.states.get(slug)?.child);
+    let backupRecord = null;
+    if (backup) {
+      backupRecord = await backups.create(appData, {
+        name: `pre-import-${new Date().toISOString().replace(/[:.]/g, '').slice(0, 15)}`,
+        user,
+      });
+    }
+    manager.status(slug);
+    manager.append(slug, `[import] Mengekstrak ${info.entries} entri ke ${dest}…`, 'daemon');
+    if (wasRunning) await manager.stop(slug, { force: true });
+    let stats;
+    try {
+      stats = await archive.extract(file, {
+        info,
+        dest,
+        mode,
+        stripRoot,
+        excludeNodeModules,
+        onProgress: (stage) => broadcast({ type: 'import', slug, stage }),
+      });
+    } catch (err) {
+      manager.append(slug, `[import] Gagal: ${err.message}`, 'daemon');
+      if (wasRunning) await manager.start(slug).catch(() => {});
+      throw err;
+    }
+    const shouldRestart = restart === undefined ? wasRunning : !!restart;
+    let restarted = false;
+    if (shouldRestart) {
+      await manager.start(slug).catch(() => {});
+      restarted = !!(manager.states.get(slug)?.child);
+    }
+    manager.append(
+      slug,
+      `[import] Selesai · ${stats.files} file · ${(stats.bytes / 1048576).toFixed(1)} MiB${
+        stats.overwritten ? ` · ${stats.overwritten} file ditimpa` : ''
+      }`,
+      'daemon'
+    );
+    return { stats, backup: backupRecord, restarted };
+  }
 
   // ---------- Auth ----------
   app.post(
@@ -109,12 +239,15 @@ function createRoutes(ctx) {
         'backup_retention',
         'max_backups',
         'max_upload_mb',
+        'max_zip_mb',
+        'max_zip_entries',
+        'max_extract_mb',
         'default_node',
       ];
       for (const key of allowed) {
         if (req.body[key] === undefined) continue;
         let value = req.body[key];
-        if (['backup_retention', 'max_backups', 'max_upload_mb'].includes(key)) {
+        if (['backup_retention', 'max_backups', 'max_upload_mb', 'max_zip_mb', 'max_zip_entries', 'max_extract_mb'].includes(key)) {
           value = Math.max(1, Number(value) || 1);
         }
         if (key === 'timezone') {
@@ -310,6 +443,239 @@ function createRoutes(ctx) {
         stats: snapshot.apps[req.params.slug] || null,
         history: snapshot.history[req.params.slug] || [],
         host: snapshot.host,
+      });
+    })
+  );
+
+  // ---------- Import arsip (ZIP / TAR.GZ) ----------
+  app.post(
+    '/api/import/inspect',
+    wrap(async (req, res) => {
+      const maxMb = archive.maxZipMb();
+      const upload = await archive.saveUpload(req, { maxMb, label: 'inspect' });
+      try {
+        const info = await archive.inspect(upload.file, { filename: upload.filename });
+        const token = randomId(16);
+        importTokens.set(token, {
+          file: upload.file,
+          filename: upload.filename,
+          info,
+          userId: req.user.id,
+          createdAt: Date.now(),
+        });
+        res.json({ token, filename: upload.filename, size: upload.size, info, max_zip_mb: maxMb });
+      } catch (err) {
+        archive.cleanupFile(upload.file);
+        throw err;
+      }
+    })
+  );
+
+  app.delete('/api/import/:token', (req, res) => {
+    const entry = importTokens.get(String(req.params.token || ''));
+    if (entry) {
+      importTokens.delete(String(req.params.token));
+      archive.cleanupFile(entry.file);
+    }
+    res.json({ ok: true });
+  });
+
+  app.post(
+    '/api/apps/import',
+    wrap(async (req, res) => {
+      const entry = takeToken((req.body || {}).token, req.user);
+      const info = entry.info;
+      const pkg = info.package && !info.package.invalid ? info.package : null;
+      const { stripRoot, excludeNodeModules } = importOptions(info, req.body || {});
+      const providedName = String((req.body || {}).name || '').trim();
+      const fallbackName = String(pkg?.name || '')
+        .replace(/[^a-zA-Z0-9 ._-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 41);
+      const name = providedName || (fallbackName.length >= 2 ? fallbackName : 'imported-app');
+      const pm = ['npm', 'pnpm', 'yarn'].includes((req.body || {}).package_manager)
+        ? (req.body || {}).package_manager
+        : 'npm';
+      const mainFile = String((req.body || {}).main_file || pkg?.main || 'index.js').trim() || 'index.js';
+      const startCommand =
+        String((req.body || {}).start_command || '').trim() ||
+        (pkg?.start ? `${pm} start` : `node ${quoteArg(mainFile)}`);
+      const installFlag = flag((req.body || {}).install, true);
+      const startFlag = flag((req.body || {}).start, true);
+      let created = null;
+      try {
+        created = await apps.create(
+          {
+            name,
+            template: 'zip',
+            node_version: (req.body || {}).node_version,
+            package_manager: pm,
+            port: (req.body || {}).port || undefined,
+            main_file: mainFile,
+            start_command: startCommand,
+            env: (req.body || {}).env !== undefined ? String((req.body || {}).env) : undefined,
+            auto_start: startFlag,
+            install: false,
+            start: false,
+          },
+          req.user
+        );
+        const dest = path.join(apps.appsDir, created.slug);
+        const stats = await archive.extract(entry.file, {
+          info,
+          dest,
+          mode: 'merge',
+          stripRoot,
+          excludeNodeModules,
+          onProgress: (stage) => broadcast({ type: 'import', slug: created.slug, stage }),
+        });
+        manager.status(created.slug);
+        manager.append(
+          created.slug,
+          `[import] ${stats.files} file diekstrak · ${(stats.bytes / 1048576).toFixed(1)} MiB`,
+          'daemon'
+        );
+        audit.log({
+          appId: created.id,
+          userId: req.user.id,
+          action: 'app.import',
+          detail: `${created.name} · ${entry.filename} · ${stats.files} file`,
+        });
+        broadcast({ type: 'apps-changed' });
+        res.status(201).json({
+          app: apps.get(created.slug),
+          imported: stats,
+          detected: {
+            package: pkg,
+            strip_root: stripRoot,
+            start_command: startCommand,
+            main_file: mainFile,
+          },
+          preparing: installFlag || startFlag,
+        });
+        if (installFlag || startFlag) {
+          (async () => {
+            try {
+              if (installFlag) await apps.install(created.slug, req.user);
+              if (startFlag) await manager.start(created.slug);
+            } catch (err) {
+              manager.append(created.slug, `[import] Persiapan gagal: ${err.message}`, 'daemon');
+            }
+          })();
+        }
+      } catch (err) {
+        if (created) await apps.remove(created.slug, req.user).catch(() => {});
+        throw err;
+      } finally {
+        archive.cleanupFile(entry.file);
+      }
+    })
+  );
+
+  app.post(
+    '/api/apps/:slug/files/import',
+    wrap(async (req, res) => {
+      const appData = apps.requireApp(req.params.slug);
+      const entry = takeToken((req.body || {}).token, req.user);
+      const info = entry.info;
+      const body = req.body || {};
+      try {
+        await withImportLock(appData.slug, async () => {
+          const { stripRoot, excludeNodeModules } = importOptions(info, body);
+          const dest = files.resolve(appData.slug, String(body.path || ''));
+          if (fs.existsSync(dest) && !fs.statSync(dest).isDirectory()) {
+            const err = new Error('Tujuan harus berupa direktori.');
+            err.status = 400;
+            throw err;
+          }
+          fs.mkdirSync(dest, { recursive: true });
+          const mode = body.mode === 'replace' ? 'replace' : 'merge';
+          const wantBackup =
+            body.backup === true || body.backup === '1' || (body.backup === undefined && mode === 'replace');
+          const result = await extractIntoApp({
+            appData,
+            file: entry.file,
+            info,
+            dest,
+            mode,
+            stripRoot,
+            excludeNodeModules,
+            user: req.user,
+            backup: wantBackup,
+            restart: body.restart === undefined ? undefined : flag(body.restart, false),
+          });
+          audit.log({
+            appId: appData.id,
+            userId: req.user.id,
+            action: 'file.import',
+            detail: `${path.posix.join(String(body.path || ''), entry.filename)} · ${mode} · ${result.stats.files} file`,
+          });
+          broadcast({ type: 'apps-changed' });
+          res.json({ imported: result.stats, backup: result.backup, restarted: result.restarted });
+        });
+      } finally {
+        archive.cleanupFile(entry.file);
+      }
+    })
+  );
+
+  app.get(
+    '/api/apps/:slug/files/archive',
+    wrap(async (req, res) => {
+      apps.requireApp(req.params.slug);
+      const rel = String(req.query.path || '');
+      if (!rel) return res.status(400).json({ error: 'Path arsip wajib diisi.' });
+      const target = files.resolve(req.params.slug, rel);
+      if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+        return res.status(404).json({ error: 'Arsip tidak ditemukan.' });
+      }
+      res.json({ path: rel, archive: await archive.inspect(target, { filename: rel }) });
+    })
+  );
+
+  app.post(
+    '/api/apps/:slug/files/extract',
+    wrap(async (req, res) => {
+      const appData = apps.requireApp(req.params.slug);
+      const body = req.body || {};
+      const rel = String(body.path || '');
+      if (!rel) return res.status(400).json({ error: 'Path arsip wajib diisi.' });
+      const file = files.resolve(appData.slug, rel);
+      if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+        return res.status(404).json({ error: 'Arsip tidak ditemukan.' });
+      }
+      const info = await archive.inspect(file, { filename: rel });
+      const destRel = body.dest !== undefined ? String(body.dest) : path.posix.dirname(rel);
+      const dest = files.resolve(appData.slug, destRel === '.' ? '' : destRel);
+      if (fs.existsSync(dest) && !fs.statSync(dest).isDirectory()) {
+        return res.status(400).json({ error: 'Tujuan harus berupa direktori.' });
+      }
+      fs.mkdirSync(dest, { recursive: true });
+      const mode = body.mode === 'replace' ? 'replace' : 'merge';
+      const { stripRoot } = importOptions(info, body);
+      const wantBackup = body.backup === undefined ? mode === 'replace' : flag(body.backup, false);
+      await withImportLock(appData.slug, async () => {
+        const result = await extractIntoApp({
+          appData,
+          file,
+          info,
+          dest,
+          mode,
+          stripRoot,
+          excludeNodeModules: flag(body.exclude_node_modules, true),
+          user: req.user,
+          backup: wantBackup,
+          restart: body.restart === undefined ? undefined : flag(body.restart, false),
+        });
+        audit.log({
+          appId: appData.id,
+          userId: req.user.id,
+          action: 'file.extract',
+          detail: `${rel} → ${destRel || '/'} · ${mode}`,
+        });
+        broadcast({ type: 'apps-changed' });
+        res.json({ imported: result.stats, backup: result.backup, restarted: result.restarted, archive: info });
       });
     })
   );
@@ -599,7 +965,7 @@ function createRoutes(ctx) {
     '/api/templates',
     wrap(async (req, res) => {
       res.json({
-        templates: TEMPLATES.map((t) => ({
+        templates: TEMPLATES.filter((t) => t.id !== 'zip').map((t) => ({
           id: t.id,
           label: t.label,
           short: t.short,

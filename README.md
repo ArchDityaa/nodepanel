@@ -85,6 +85,7 @@ letak kartu, terminal, dan sidebar yang identik.
 
 ### Pengelolaan
 - **File manager** — jelajah direktori, editor teks, unggah multi-file (batas ukuran), unduh, rename, hapus, pencarian.
+- **Import ZIP / TAR.GZ** — buat server baru dari arsip atau ekstrak ke server yang sudah ada; deteksi `package.json`, opsi merge/replace, backup otomatis, dan pengaman zip-slip/symlink/zip-bomb.
 - **Database** — deteksi file SQLite, skema tabel, eksekusi SQL, hasil dalam tabel.
 - **Backup** — arsip `tar.gz` (tanpa `node_modules`), retensi, kunci anti-hapus, unduh, pulihkan.
 - **Jadwal** — cron job untuk restart/start/stop, backup, bersihkan log, atau perintah kustom; uji manual.
@@ -250,6 +251,11 @@ Autentikasi memakai cookie sesi `np_session` (`HttpOnly`, `SameSite=Lax`, 7 hari
 | `GET` | `/api/apps/:slug/logs` (+ `/download`) | Log aplikasi |
 | `GET` | `/api/apps/:slug/stats` | Statistik proses |
 | `GET` / `PUT` / `POST` / `DELETE` | `/api/apps/:slug/files*` | File manager |
+| `POST` | `/api/import/inspect` | Unggah arsip untuk wizard import (ZIP/TAR.GZ) |
+| `DELETE` | `/api/import/:token` | Batalkan sesi unggahan import |
+| `POST` | `/api/apps/import` | Buat server baru dari arsip |
+| `POST` | `/api/apps/:slug/files/import` | Impor arsip ke server yang ada |
+| `GET` / `POST` | `/api/apps/:slug/files/archive` · `/extract` | Pratinjau & ekstrak arsip di file manager |
 | `GET` / `POST` | `/api/apps/:slug/databases*` | SQLite |
 | `GET` / `POST` | `/api/apps/:slug/backups`, `/api/backups/:id*` | Backup |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/api/schedules`, `/api/schedules/:id` | Jadwal |
@@ -370,6 +376,9 @@ npm run fonts    # ekstrak ulang font dari mockup HTML
 - Quick Tunnel memberi URL publik acak — siapa pun yang memiliki URL dapat membuka halaman login,
   jadi gunakan kata sandi kuat dan hentikan tunnel bila tidak dipakai.
 - File manager di-sandbox per direktori aplikasi; path traversal ditolak.
+- Import arsip menolak path absolut/traversal, symlink/hardlink, arsip terenkripsi, jumlah entri berlebih,
+  dan rasio kompresi ekstrem (zip bomb). Ekstraksi memakai staging + verifikasi `lstat` sebelum dipindahkan,
+  serta membatasi ukuran unggahan dan hasil ekstrak lewat pengaturan panel.
 
 ---
 
