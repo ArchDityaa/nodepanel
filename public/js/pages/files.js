@@ -10,6 +10,9 @@ import {
   promptDialog,
 } from '../ui.js';
 import { pageHead, noAppState, appPill, joinPath, parentPath } from './common.js';
+import { openImportIntoApp, openExtractArchive } from '../import.js';
+
+const ARCHIVE_RE = /\.(zip|tar\.gz|tgz|tar)$/i;
 
 export async function mount(root) {
   const app = activeApp();
@@ -53,12 +56,14 @@ export async function mount(root) {
       .map((f) => {
         const path = joinPath(data.path, f.name);
         const isDir = f.type === 'dir';
+        const isArchive = !isDir && ARCHIVE_RE.test(f.name);
         return `<tr>
-          <td><div class="namecell">${icon(isDir ? 'folder' : 'file')}<button data-open="${esc(path)}" data-type="${f.type}" style="background:none;border:0;padding:0;text-align:left;font-weight:500;color:inherit">${esc(f.name)}</button></div></td>
+          <td><div class="namecell">${icon(isDir ? 'folder' : isArchive ? 'archive' : 'file')}<button data-open="${esc(path)}" data-type="${f.type}" style="background:none;border:0;padding:0;text-align:left;font-weight:500;color:inherit">${esc(f.name)}</button></div></td>
           <td class="muted nowrap">${isDir ? '—' : fmtBytes(f.size)}</td>
           <td class="muted nowrap">${fmtDate(f.mtime)}</td>
           <td class="right-align nowrap">
             ${isDir ? `<button class="ib" style="width:34px;height:34px" data-open="${esc(path)}" data-type="dir" title="Buka" aria-label="Buka">${icon('folder')}</button>` : `<button class="ib" style="width:34px;height:34px" data-edit="${esc(path)}" title="Edit" aria-label="Edit">${icon('edit')}</button>`}
+            ${isArchive ? `<button class="ib" style="width:34px;height:34px" data-extract="${esc(path)}" data-name="${esc(f.name)}" title="Ekstrak" aria-label="Ekstrak">${icon('archive')}</button>` : ''}
             ${!isDir ? `<button class="ib" style="width:34px;height:34px" data-download="${esc(path)}" title="Unduh" aria-label="Unduh">${icon('download')}</button>` : ''}
             <button class="ib" style="width:34px;height:34px" data-rename="${esc(path)}" data-name="${esc(f.name)}" title="Ubah nama" aria-label="Ubah nama">${icon('sort')}</button>
             <button class="ib" style="width:34px;height:34px" data-delete="${esc(path)}" data-name="${esc(f.name)}" data-type="${f.type}" title="Hapus" aria-label="Hapus">${icon('trash')}</button>
@@ -74,9 +79,9 @@ export async function mount(root) {
         title: 'File',
         desc: `Kelola file dan folder milik <b>${esc(app.name)}</b> langsung di disk.`,
         pill: appPill(app),
-        actions: `<button class="btn" id="btnUpload">${icon('upload')} Upload</button><button class="btn" id="btnNewFile">${icon('plus')} File baru</button><button class="btn dk" id="btnNewFolder">${icon('folder')} Folder baru</button>`,
+        actions: `<button class="btn" id="btnUpload">${icon('upload')} Upload</button><button class="btn" id="btnImportZip">${icon('archive')} Import ZIP</button><button class="btn" id="btnNewFile">${icon('plus')} File baru</button><button class="btn dk" id="btnNewFolder">${icon('folder')} Folder baru</button>`,
       })}
-      <section class="card">
+      <section class="card" id="fileCard">
         <div class="row between wrap" style="margin-bottom:12px">
           ${breadcrumb(data.path)}
           <div class="row">
@@ -117,6 +122,9 @@ export async function mount(root) {
       });
     });
     root.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => openEditor(b.dataset.edit)));
+    root.querySelectorAll('[data-extract]').forEach((b) => {
+      b.addEventListener('click', () => openExtractArchive(app, b.dataset.extract, { onDone: load }));
+    });
     root.querySelectorAll('[data-download]').forEach((b) => {
       b.addEventListener('click', () => {
         window.location.href = `/api/apps/${app.slug}/files/download?path=${encodeURIComponent(b.dataset.download)}`;
@@ -196,6 +204,32 @@ export async function mount(root) {
         toast(err.message, 'err');
       }
     });
+    root.querySelector('#btnImportZip')?.addEventListener('click', () => {
+      openImportIntoApp(app, { path: dir, onDone: load });
+    });
+    const card = root.querySelector('#fileCard');
+    if (card) {
+      card.addEventListener('dragover', (ev) => {
+        if (!ev.dataTransfer?.types?.includes('Files')) return;
+        ev.preventDefault();
+        card.classList.add('dropping');
+      });
+      card.addEventListener('dragleave', (ev) => {
+        if (card.contains(ev.relatedTarget)) return;
+        card.classList.remove('dropping');
+      });
+      card.addEventListener('drop', (ev) => {
+        if (!ev.dataTransfer?.files?.length) return;
+        ev.preventDefault();
+        card.classList.remove('dropping');
+        const file = ev.dataTransfer.files[0];
+        if (ev.dataTransfer.files.length === 1 && ARCHIVE_RE.test(file.name)) {
+          openImportIntoApp(app, { path: dir, file, onDone: load });
+        } else {
+          toast('Lepaskan satu file ZIP/TAR.GZ untuk import.', 'err');
+        }
+      });
+    }
     root.querySelector('#btnUpload')?.addEventListener('click', () => {
       const input = document.createElement('input');
       input.type = 'file';

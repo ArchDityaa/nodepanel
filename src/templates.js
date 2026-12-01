@@ -236,6 +236,16 @@ const TEMPLATES = [
     },
   },
   {
+    id: 'zip',
+    label: 'Import ZIP',
+    short: 'Import ZIP',
+    description: 'Project yang diunggah dari arsip ZIP/TAR.GZ.',
+    icon: 'archive',
+    mainFile: 'index.js',
+    startCommand: 'node index.js',
+    files: {},
+  },
+  {
     id: 'blank',
     label: 'Blank (Node.js)',
     short: 'Blank',

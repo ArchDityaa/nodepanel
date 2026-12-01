@@ -285,3 +285,16 @@ textarea.in{min-height:120px;padding:10px 12px;resize:vertical;font-family:'JetB
   .kv,.kvline,.li{gap:10px}
   .kv b,.kvline b{min-width:0}
 }
+
+/* ===== Import ZIP ===== */
+.dropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:150px;padding:22px;border:2px dashed #B9B28A;border-radius:14px;background:#F8F3D9;text-align:center;cursor:pointer;transition:border-color .12s ease,background .12s ease}
+.dropzone:hover,.dropzone:focus-visible{border-color:#504B38;background:#EBE5C2;outline:none}
+.dropzone.over{border-color:#504B38;background:#EBE5C2;box-shadow:inset 0 0 0 2px #504B38}
+.dropzone.busy{opacity:.7;pointer-events:none}
+.dropzone b{font-size:15px}
+.dropzone .i{color:#5F5A45}
+.imp-progress{margin:14px 0 4px;padding:12px;border:1px solid #B9B28A;border-radius:10px;background:#F8F3D9}
+.imp-summary{margin-top:14px;padding:12px 14px;border:1px solid #B9B28A;border-radius:10px;background:#F8F3D9}
+.imp-summary .tag{font-size:11px}
+#impOpts{margin-top:6px}
+.card.dropping{outline:3px dashed #504B38;outline-offset:-6px;background:#EBE5C2}
