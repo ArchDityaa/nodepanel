@@ -242,6 +242,7 @@ export async function mount(root, { refreshChrome } = {}) {
         <p id="appSub">${esc(current.template_short)} · ${esc(machineAddress(current))} · <span id="uptimeText">${current.status === 'running' ? `Uptime ${fmtUptime(currentStats.uptime)}` : 'Berhenti'}</span></p>
       </div>
       <div class="pw">
+        <button class="btn" id="btnTerminal">${icon('terminal')} Terminal</button>
         <button class="btn" id="btnStart" ${current.running ? 'disabled' : ''}>Start</button>
         <button class="btn" id="btnRestart" ${current.running ? '' : 'disabled'}>Restart</button>
         <button class="btn" id="btnStop" ${current.running ? '' : 'disabled'}>Stop</button>
@@ -510,6 +511,7 @@ export async function mount(root, { refreshChrome } = {}) {
         toast(err.message, 'err');
       }
     };
+    root.querySelector('#btnTerminal')?.addEventListener('click', () => navigate('#/terminal'));
     root.querySelector('#btnStart')?.addEventListener('click', () => act('start'));
     root.querySelector('#btnStop')?.addEventListener('click', () => act('stop'));
     root.querySelector('#btnRestart')?.addEventListener('click', () => act('restart'));
