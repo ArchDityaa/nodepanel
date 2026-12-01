@@ -181,25 +181,44 @@ export function initials(name) {
   return parts.map((p) => p[0]?.toUpperCase() || '').join('') || '?';
 }
 
-export function sparkline(values, width = 120, height = 28) {
-  const data = values && values.length ? values.slice(-40) : [0, 0];
-  const max = Math.max(...data, 1);
-  const min = Math.min(...data, 0);
-  const span = max - min || 1;
+export function sparkline(values, { width = 120, height = 28, min = 0, max = null } = {}) {
+  const raw = values && values.length ? values.slice(-40) : [0, 0];
+  // Satu titik tidak membentuk garis; duplikasi agar tetap terlihat.
+  const data = raw.length === 1 ? [raw[0], raw[0]] : raw;
+  const lo = Number.isFinite(min) ? min : Math.min(...data, 0);
+  const hiRaw = max === null || max === undefined ? Math.max(...data, lo + 1) : Number(max);
+  const hi = hiRaw > lo ? hiRaw : lo + 1;
+  const span = hi - lo;
   const step = width / Math.max(1, data.length - 1);
   const points = data
-    .map((v, i) => {
+    .map((value, i) => {
+      const v = Math.max(lo, Math.min(hi, Number(value) || 0));
       const x = (i * step).toFixed(1);
-      const y = (height - 2 - ((v - min) / span) * (height - 4)).toFixed(1);
+      const y = (height - 2 - ((v - lo) / span) * (height - 4)).toFixed(1);
       return `${x},${y}`;
     })
     .join(' ');
   return `<svg class="spark" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${points}"></polyline></svg>`;
 }
 
-export function lineChart(series, { width = 900, height = 280 } = {}) {
-  const all = series.flatMap((s) => s.values);
-  const max = Math.max(...all, 1);
+function lineMax(series, max) {
+  if (max !== null && max !== undefined) return Math.max(1, Number(max) || 1);
+  return Math.max(...series.flatMap((s) => s.values), 1);
+}
+
+function linePoints(values, pad, w, h, max) {
+  const data = values.length ? values : [0];
+  const step = w / Math.max(1, data.length - 1);
+  return data
+    .map((value, i) => {
+      const v = Math.max(0, Math.min(max, Number(value) || 0));
+      return `${(pad + i * step).toFixed(1)},${(pad + h - (v / max) * h).toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+export function lineChart(series, { width = 900, height = 280, max = null, unit = '%' } = {}) {
+  const top = lineMax(series, max);
   const pad = 28;
   const w = width - pad * 2;
   const h = height - pad * 2;
@@ -207,20 +226,32 @@ export function lineChart(series, { width = 900, height = 280 } = {}) {
     .map((f) => {
       const y = pad + h * f;
       return `<line x1="${pad}" y1="${y}" x2="${width - pad}" y2="${y}" stroke="#B9B28A" stroke-width="1" stroke-dasharray="3 5" opacity=".55"/>
-      <text x="${width - pad + 4}" y="${y + 4}" font-size="10" fill="#5F5A45" font-family="Inter">${Math.round(max * (1 - f))}%</text>`;
+      <text data-level="${f}" x="${width - pad + 4}" y="${y + 4}" font-size="10" fill="#5F5A45" font-family="Inter">${Math.round(top * (1 - f))}${unit}</text>`;
     })
     .join('');
   const paths = series
-    .map((s) => {
-      const values = s.values.length ? s.values : [0];
-      const step = w / Math.max(1, values.length - 1);
-      const pts = values
-        .map((v, i) => `${(pad + i * step).toFixed(1)},${(pad + h - (v / max) * h).toFixed(1)}`)
-        .join(' ');
-      return `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${s.dashed ? ' stroke-dasharray="4 5"' : ''}/>`;
+    .map((s, i) => {
+      return `<polyline data-series="${i}" points="${linePoints(s.values, pad, w, h, top)}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${s.dashed ? ' stroke-dasharray="4 5"' : ''}/>`;
     })
     .join('');
   return `<svg class="chart" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Grafik penggunaan">${grid}${paths}</svg>`;
+}
+
+// Perbarui chart tanpa menggambar ulang seluruh tab (menghindari kedip).
+export function updateLineChart(svg, series, { width = 900, height = 280, max = null, unit = '%' } = {}) {
+  if (!svg) return;
+  const top = lineMax(series, max);
+  const pad = 28;
+  const w = width - pad * 2;
+  const h = height - pad * 2;
+  svg.querySelectorAll('text[data-level]').forEach((el) => {
+    const f = Number(el.dataset.level) || 0;
+    el.textContent = `${Math.round(top * (1 - f))}${unit}`;
+  });
+  series.forEach((s, i) => {
+    const el = svg.querySelector(`polyline[data-series="${i}"]`);
+    if (el) el.setAttribute('points', linePoints(s.values, pad, w, h, top));
+  });
 }
 
 export function toast(message, type = '') {
