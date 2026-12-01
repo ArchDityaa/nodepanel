@@ -292,12 +292,17 @@ export async function mount(root, { refreshChrome } = {}) {
   }
 
   function konsolTabHtml() {
+    const disabled = !current.running;
+    const warn = disabled
+      ? `<p class="tiny warn" style="margin:4px 0 0">Aplikasi tidak berjalan. Klik Start sebelum mengetik perintah.</p>`
+      : `<p class="tiny muted" style="margin:4px 0 0">Beberapa aplikasi tidak membaca input konsol — perintah dikirim namun tidak ada respons.</p>`;
     return `
       <div class="log" role="log" aria-label="Output konsol" id="logBox">
         ${logEntries.map(logLine).join('')}
         <p><span class="cur"></span></p>
       </div>
-      <form class="cmd" id="cmdForm" autocomplete="off"><span>$</span><input placeholder="Ketik perintah lalu tekan Enter…" aria-label="Perintah konsol" id="cmdInput"><button class="btn bs" type="submit" aria-label="Kirim perintah">${icon('send')}</button></form>`;
+      <form class="cmd" id="cmdForm" autocomplete="off"><span>$</span><input placeholder="Ketik perintah lalu tekan Enter…" aria-label="Perintah konsol" id="cmdInput"${disabled ? ' disabled' : ''}><button class="btn bs" type="submit" aria-label="Kirim perintah"${disabled ? ' disabled' : ''}>${icon('send')}</button></form>
+      ${warn}`;
   }
 
   function chartSeries() {
@@ -458,11 +463,15 @@ export async function mount(root, { refreshChrome } = {}) {
       if (!line) return;
       historyCmds.push(line);
       idx = historyCmds.length;
-      input.value = '';
+      // Jangan kosongkan input sebelum request selesai — biarkan pengguna melihat apa yang diketik jika gagal.
       try {
         await api(`/api/apps/${current.slug}/input`, { method: 'POST', body: { line } });
+        // Hanya kosongkan input saat berhasil.
+        input.value = '';
+        // Tampilkan perintah yang dikirim di log konsol sebagai umpan balik segera.
+        appendLogs([`$ ${line}`]);
       } catch (err) {
-        toast(err.message, 'err');
+        toast(err.message || 'Gagal mengirim perintah.', 'err');
       }
     });
     input.addEventListener('keydown', (e) => {
@@ -705,6 +714,7 @@ export async function mount(root, { refreshChrome } = {}) {
       }
       updateHeader();
       updateStatsDom();
+      if (tab === 'konsol') renderTab();
       if (msg.app.status === 'crashed') {
         root.querySelector('#fileList');
       }
