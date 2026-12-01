@@ -17,6 +17,7 @@ const { createBackups } = require('./src/backups');
 const { createSchedules } = require('./src/schedules');
 const { createProxy } = require('./src/proxy');
 const { createTunnel } = require('./src/tunnel');
+const { createPtyManager } = require('./src/pty');
 const { createRoutes, setGracefulExit } = require('./src/routes');
 const { ensureDir } = require('./src/util');
 
@@ -78,6 +79,7 @@ const backups = createBackups({ db, dataDir: DATA_DIR, manager, audit, getSettin
 const schedules = createSchedules({ db, manager, backups, audit, getSetting, broadcast });
 const auth = createAuth(db);
 const proxy = createProxy({ db, auth });
+const ptyManager = createPtyManager({ db, dataDir: DATA_DIR, runtimes, audit });
 
 function publicSettings() {
   const all = allSettings();
@@ -107,12 +109,25 @@ createRoutes({
   stats,
   tunnel,
   runtimes,
+  ptyManager,
   settingsHelpers,
   broadcast,
   dataDir: DATA_DIR,
   serverPath: path.join(ROOT, 'server.js'),
   getSetting,
   setSetting,
+});
+
+expressApp.get('/vendor/xterm/xterm.css', (_req, res) => {
+  res.sendFile(path.join(ROOT, 'node_modules', '@xterm', 'xterm', 'css', 'xterm.css'));
+});
+expressApp.get('/vendor/xterm/xterm.mjs', (_req, res) => {
+  res.type('application/javascript');
+  res.sendFile(path.join(ROOT, 'node_modules', '@xterm', 'xterm', 'lib', 'xterm.mjs'));
+});
+expressApp.get('/vendor/xterm/addon-fit.mjs', (_req, res) => {
+  res.type('application/javascript');
+  res.sendFile(path.join(ROOT, 'node_modules', '@xterm', 'addon-fit', 'lib', 'addon-fit.mjs'));
 });
 
 expressApp.use(express.static(PUBLIC_DIR, { index: false, maxAge: '1h' }));
@@ -150,15 +165,76 @@ expressApp.use((err, req, res, next) => {
 });
 
 const server = http.createServer(expressApp);
-wss = new WebSocketServer({ noServer: true });
+const WS_MAX_PAYLOAD = 1024 * 1024;
+wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD });
+const ptyWss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD });
+
+function isSameOrigin(req) {
+  const origin = req.headers.origin;
+  // Klien non-browser (CLI/ws) biasanya tidak mengirim Origin.
+  if (!origin) return true;
+  try {
+    const parsed = new URL(origin);
+    const host = String(req.headers.host || '').trim();
+    const forwardedHost = String(req.headers['x-forwarded-host'] || '')
+      .split(',')[0]
+      .trim();
+    return [host, forwardedHost].filter(Boolean).includes(parsed.host);
+  } catch {
+    return false;
+  }
+}
+
+function rejectUpgrade(socket, code, reason) {
+  socket.write(`HTTP/1.1 ${code} ${reason}\r\n\r\n`);
+  socket.destroy();
+}
 
 server.on('upgrade', (req, socket, head) => {
   if ((req.url || '').startsWith('/s/')) {
     proxy.upgrade(req, socket, head);
     return;
   }
+  if ((req.url || '').startsWith('/ws/pty')) {
+    if (!isSameOrigin(req)) {
+      rejectUpgrade(socket, 403, 'Forbidden');
+      return;
+    }
+    const user = auth.sessionUser(req);
+    if (!user) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    let scope = 'app';
+    let slug = '';
+    let cols = 80;
+    let rows = 24;
+    try {
+      const urlObj = new URL(req.url, 'http://localhost');
+      scope = urlObj.searchParams.get('scope') || 'app';
+      slug = urlObj.searchParams.get('slug') || '';
+      cols = Number(urlObj.searchParams.get('cols') || 80);
+      rows = Number(urlObj.searchParams.get('rows') || 24);
+      ptyManager.resolveContext({ scope, slug, user });
+    } catch (err) {
+      const code = err.status || 400;
+      const reason = code === 403 ? 'Forbidden' : code === 404 ? 'Not Found' : 'Bad Request';
+      socket.write(`HTTP/1.1 ${code} ${reason}\r\n\r\n`);
+      socket.destroy();
+      return;
+    }
+    ptyWss.handleUpgrade(req, socket, head, (ws) => {
+      ptyWss.emit('connection', ws, req, { user, scope, slug, cols, rows });
+    });
+    return;
+  }
   if (!(req.url || '').startsWith('/ws')) {
     socket.destroy();
+    return;
+  }
+  if (!isSameOrigin(req)) {
+    rejectUpgrade(socket, 403, 'Forbidden');
     return;
   }
   const user = auth.sessionUser(req);
@@ -168,6 +244,105 @@ server.on('upgrade', (req, socket, head) => {
     return;
   }
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+});
+
+ptyWss.on('connection', (ws, _req, opts) => {
+  ws.isAlive = true;
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
+
+  let session;
+  let cleaned = false;
+  let offData = null;
+  let offExit = null;
+
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    try {
+      offData?.();
+    } catch {}
+    try {
+      offExit?.();
+    } catch {}
+    try {
+      session?.kill();
+    } catch {}
+  };
+
+  try {
+    session = ptyManager.open(opts);
+  } catch (err) {
+    try {
+      ws.send(JSON.stringify({ type: 'error', message: err.message }));
+    } catch {}
+    ws.close(1011, String(err.message || 'Gagal membuka terminal').slice(0, 120));
+    return;
+  }
+
+  try {
+    ws.send(
+      JSON.stringify({
+        type: 'ready',
+        id: session.id,
+        engine: session.engine,
+        shell: session.shell,
+        cwd: session.cwd,
+        cols: session.cols,
+        rows: session.rows,
+      })
+    );
+  } catch {}
+
+  // Buffer awal di PTY akan dikirim saat listener ini terpasang, sehingga
+  // prompt shell tidak hilang bila sudah keluar sebelum handler siap.
+  offData = session.onData((buf) => {
+    if (ws.readyState === 1) {
+      try {
+        ws.send(buf);
+      } catch {}
+    }
+  });
+  offExit = session.onExit(({ code, signal, error }) => {
+    if (ws.readyState === 1) {
+      try {
+        ws.send(
+          JSON.stringify({
+            type: 'exit',
+            code,
+            signal,
+            error,
+            reason: session.idleKilled ? 'idle' : undefined,
+          })
+        );
+      } catch {}
+      try {
+        ws.close(1000, 'Proses selesai');
+      } catch {}
+    }
+  });
+
+  ws.on('message', (raw, isBinary) => {
+    if (cleaned) return;
+    try {
+      if (isBinary) {
+        session.write(raw);
+        return;
+      }
+      const msg = JSON.parse(raw.toString());
+      if (msg.type === 'input' && typeof msg.data === 'string') {
+        session.write(msg.data);
+      } else if (msg.type === 'resize') {
+        session.resize(msg.cols, msg.rows);
+      } else if (msg.type === 'ping') {
+        ws.send(JSON.stringify({ type: 'pong', t: Date.now() }));
+      }
+    } catch {}
+  });
+
+  ws.on('close', cleanup);
+  ws.on('error', cleanup);
 });
 
 wss.on('connection', (ws) => {
@@ -194,14 +369,14 @@ wss.on('connection', (ws) => {
 });
 
 const heartbeat = setInterval(() => {
-  for (const ws of wss.clients) {
-    if (ws.isAlive === false) {
-      ws.terminate();
+  for (const client of [...wss.clients, ...ptyWss.clients]) {
+    if (client.isAlive === false) {
+      client.terminate();
       continue;
     }
-    ws.isAlive = false;
+    client.isAlive = false;
     try {
-      ws.ping();
+      client.ping();
     } catch {}
   }
 }, 30000);
@@ -217,10 +392,11 @@ function gracefulExit(code = 0) {
     stats.stop();
     schedules.stop();
     tunnel.stop();
+    ptyManager.shutdown();
     manager.shutdown();
-    for (const ws of wss.clients) {
+    for (const client of [...wss.clients, ...ptyWss.clients]) {
       try {
-        ws.close(1001, 'Panel dimatikan');
+        client.close(1001, 'Panel dimatikan');
       } catch {}
     }
     server.close();

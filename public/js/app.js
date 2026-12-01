@@ -14,6 +14,7 @@ import { icon, esc, initials, toast, modal, copyText, fmtUptime } from './ui.js'
 
 const APP_PAGES = new Set([
   'konsol',
+  'terminal',
   'file',
   'database',
   'jadwal',
@@ -25,6 +26,7 @@ const APP_PAGES = new Set([
 
 const PAGE_LABEL = {
   konsol: 'Konsol',
+  terminal: 'Terminal',
   file: 'File',
   database: 'Database',
   jadwal: 'Jadwal',
@@ -44,6 +46,7 @@ const NAV = [
     group: 'Server',
     items: [
       ['konsol', 'Konsol', 'terminal'],
+      ['terminal', 'Terminal', 'code'],
       ['file', 'File', 'folder'],
       ['database', 'Database', 'database'],
       ['jadwal', 'Jadwal', 'clock'],
@@ -67,6 +70,7 @@ const NAV = [
 
 const PAGE_MODULES = {
   konsol: () => import('./pages/console.js'),
+  terminal: () => import('./pages/terminal.js'),
   file: () => import('./pages/files.js'),
   database: () => import('./pages/database.js'),
   jadwal: () => import('./pages/schedules.js'),
@@ -143,8 +147,69 @@ function topbarHtml() {
     <div class="dropdown" id="bellWrap">
       <button class="ib" id="bellBtn" aria-label="Notifikasi">${icon('bell')}<span class="notif-dot"></span></button>
     </div>
+    <button class="ib" id="fsBtn" aria-label="Layar penuh" title="Layar penuh">${icon('maximize')}</button>
     <button class="pill" id="nodePill">Node ${esc(state.nodes[0]?.name || 'sg-01')} · Online</button>
   </header>`;
+}
+
+function fullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function fallbackFullscreen() {
+  return document.body.classList.contains('fs-fallback');
+}
+
+function fullscreenActive() {
+  return !!fullscreenElement() || fallbackFullscreen();
+}
+
+function exitFallbackFullscreen() {
+  if (!fallbackFullscreen()) return;
+  document.body.classList.remove('fs-fallback');
+  syncFullscreenButton();
+}
+
+async function toggleFullscreen() {
+  if (fullscreenActive()) {
+    try {
+      if (fullscreenElement()) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) await exit.call(document);
+      } else {
+        exitFallbackFullscreen();
+      }
+    } catch (err) {
+      toast(err.message || 'Gagal keluar dari mode layar penuh.', 'err');
+    }
+    return;
+  }
+
+  const el = document.documentElement;
+  const request = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (request) {
+    try {
+      await request.call(el);
+      return;
+    } catch {}
+  }
+
+  // Fallback untuk browser yang tidak mengizinkan Fullscreen API
+  // (misalnya Safari iPhone): sembunyikan sidebar dan pakai seluruh viewport.
+  document.body.classList.add('fs-fallback');
+  syncFullscreenButton();
+  toast('Mode layar penuh panel aktif. Tekan Esc atau tombol layar penuh untuk keluar.', 'ok');
+}
+
+function syncFullscreenButton() {
+  const btn = document.getElementById('fsBtn');
+  if (!btn) return;
+  const on = fullscreenActive();
+  btn.innerHTML = icon(on ? 'minimize' : 'maximize');
+  const label = on ? 'Keluar layar penuh' : 'Layar penuh';
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+  btn.classList.toggle('on', on);
 }
 
 function renderShell() {
@@ -167,6 +232,16 @@ function renderShell() {
     openServerSwitch(e.currentTarget);
   });
   document.getElementById('nodePill').addEventListener('click', openTunnelModal);
+  document.getElementById('fsBtn').addEventListener('click', toggleFullscreen);
+  document.addEventListener('fullscreenchange', syncFullscreenButton);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && fallbackFullscreen()) {
+      e.preventDefault();
+      exitFallbackFullscreen();
+    }
+  });
+  syncFullscreenButton();
   document.getElementById('bellBtn').addEventListener('click', (e) => {
     e.stopPropagation();
     openNotifications(e.currentTarget.parentElement);

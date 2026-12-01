@@ -8,7 +8,7 @@
 
 <p>
   <strong>Dashboard hosting Node.js <em>local-first</em> yang berjalan sepenuhnya di mesin Anda.</strong><br>
-  Proses nyata, konsol log real-time, file manager ber-sandbox, import ZIP/TAR.GZ, SQLite explorer, backup otomatis, cron job, dan akses publik instan via Cloudflare Quick Tunnel.
+  Proses nyata, konsol log real-time, <strong>terminal interaktif berbasis PTY</strong>, file manager ber-sandbox, import ZIP/TAR.GZ, SQLite explorer, backup otomatis, cron job, dan akses publik instan via Cloudflare Quick Tunnel.
 </p>
 
 <p>
@@ -52,7 +52,7 @@ Antarmuka SPA dibangun menggunakan vanilla JavaScript & CSS yang mengikuti mocku
 | Aspek | NodePanel | PM2 / CLI Manual | Panel Multi-Tenant (Pterodactyl / aaPanel) |
 | :--- | :--- | :--- | :--- |
 | **Kebutuhan Setup** | 1 perintah (`./start.sh`), tanpa Docker | Manual via terminal & skrip terpisah | Daemon, container, DB eksternal, & setup kompleks |
-| **Konsol & Telemetri** | WebSocket real-time, stdin, `/proc` live chart | Log file / `pm2 monit` di SSH | Web console berbasis container |
+| **Konsol & Telemetri** | WebSocket real-time, stdin, **terminal PTY + xterm**, `/proc` live chart | Log file / `pm2 monit` di SSH | Web console berbasis container |
 | **Manajemen File & DB** | File editor, Upload, Import ZIP/TAR.GZ, SQLite UI | SCP/SFTP & CLI terpisah | SFTP / File Manager + DB terpisah |
 | **Multi-Versi Node.js** | Unduh otomatis Node 18/20/22/24 + SHA-256 | NVM / instalasi manual per versi | Perlu image Docker terpisah |
 | **Akses Publik Instan** | Cloudflare Quick Tunnel + reverse proxy `/s/<slug>/` | Setup Nginx/Caddy/ngrok manual | Wajib domain + Nginx/Traefik |
@@ -125,7 +125,14 @@ Antarmuka SPA dibangun menggunakan vanilla JavaScript & CSS yang mengikuti mocku
 - **Manajer Runtime Node.js (`src/runtimes.js`):** Mengunduh binary resmi **Node.js 18 / 20 / 22 / 24** (`linux-x64`) langsung dari `nodejs.org/dist`, memverifikasi integritas **SHA-256** (`SHASUMS256.txt`), dan menyimpannya per versi di `DATA_DIR/runtimes/`.
 - **Streaming Log & Telemetri `/proc` (`src/stats.js`):** Buffer memori **3.000 baris** + persistensi disk (`DATA_DIR/logs/<slug>.log`), flush batch setiap **120 ms** melalui WebSocket, serta sampling pohon proses `/proc` (CPU, RSS memory, disk, dan jaringan) setiap **2 detik**.
 
-### 2. Pengelolaan Aplikasi, File & Arsip
+### 2. Terminal Interaktif (PTY)
+- **Shell penuh di browser (`src/pty.js`, `public/js/pages/terminal.js`):** Terminal berbasis **xterm.js** + **`node-pty`** dengan TTY sungguhan — mendukung `Ctrl+C`, job control, tab completion, arrow history, warna 256-bit, `vim`, `top`, `less`, dan resize dinamis melalui `FitAddon`.
+- **Dua scope terminal:** **Aplikasi** membuka shell di `DATA_DIR/apps/<slug>` dengan `PATH` runtime Node aplikasi; **Host** membuka shell di direktori home server dan hanya tersedia untuk role `admin`.
+- **Fallback engine:** Jika native `node-pty` gagal dimuat, panel otomatis memakai bridge **`python3` pty** (`src/pty-helper.py`). Engine dapat dipaksa lewat `NODEPANEL_PTY_ENGINE=node-pty|python3-pty`.
+- **Kontrol sesi:** Maksimal **12 sesi** global dan **4 sesi per akun**, idle timeout default **30 menit**, audit `terminal.open` / `terminal.close`, serta pembersihan otomatis saat WebSocket ditutup atau panel dimatikan.
+- **Bukan sandbox:** Shell aplikasi berjalan sebagai user proses panel. Operator dapat mengakses file host yang dapat dibaca user tersebut; isolasi kernel tetap memerlukan container/user terpisah.
+
+### 3. Pengelolaan Aplikasi, File & Arsip
 - **5 Template (Egg) Siap Pakai (`src/templates.js`):** *Discord Bot*, *Express API*, *Telegram Bot*, *Import ZIP*, dan *Blank (Node.js)*.
 - **Wizard Import ZIP / TAR.GZ (`src/archive.js`):** Unggah arsip proyek hingga **512 MiB** (dapat dikonfigurasi via `max_zip_mb`), deteksi otomatis `package.json`, deteksi folder root tunggal (*strip root*), opsi `merge` atau `replace`, backup otomatis sebelum menimpa file, serta progres real-time via WebSocket.
 - **File Manager Ber-Sandbox (`src/files.js`):** Jelajah direktori, buat folder, edit file teks, rename, hapus, pencarian isi/nama file, dan multi-upload dengan validasi path traversal (`safeJoin`).
@@ -134,11 +141,11 @@ Antarmuka SPA dibangun menggunakan vanilla JavaScript & CSS yang mengikuti mocku
   - Arsip `tar.gz` otomatis mengecualikan `node_modules`, `.git`, dan `.cache`; mendukung kunci anti-hapus (`locked`) dan kebijakan retensi (`max_backups` default `5`).
   - Penjadwal berbasis `node-cron` mendukung 6 jenis tugas: `restart`, `start`, `stop`, `backup`, `clearlog`, dan `command` (`/bin/sh`), lengkap dengan tombol uji jalan manual.
 
-### 3. Jaringan, Reverse Proxy & Akses Publik
+### 4. Jaringan, Reverse Proxy & Akses Publik
 - **Reverse Proxy HTTP + WebSocket (`src/proxy.js`):** Setiap aplikasi dapat diakses pada `/s/<slug>/` dengan penerusan HTTP maupun WebSocket `upgrade`, penulisan ulang header redirect `Location` absolut agar tetap berada di dalam prefix `/s/<slug>/`, serta pengaturan akses `public` atau wajib login panel.
 - **Cloudflare Quick Tunnel (`src/tunnel.js`):** Mengunduh otomatis binary `cloudflared-linux-amd64` ke `DATA_DIR/bin/cloudflared`, menerbitkan URL publik `https://*.trycloudflare.com` tanpa perlu akun Cloudflare, dan memulihkan koneksi bila tunnel terputus.
 
-### 4. Keamanan & Kontrol Akses
+### 5. Keamanan & Kontrol Akses
 - **Autentikasi & Kriptografi (`src/auth.js`, `src/util.js`):** Kata sandi di-hash menggunakan **`crypto.scryptSync`** (salt acak 16-byte, turunan kunci 64-byte) dan diverifikasi dengan **`crypto.timingSafeEqual`**.
 - **Sesi, CSRF & RBAC:** Cookie `np_session` (`HttpOnly`, `SameSite=Lax`, `Secure` otomatis di balik HTTPS/`X-Forwarded-Proto`, masa berlaku 7 hari), validasi `x-csrf-token` pada seluruh mutasi API, pembatasan role (`admin` vs `operator`), dan rate limiter login (**10 percobaan / 10 menit / IP**).
 - **Audit Trail (`src/audit.js`):** Mencatat login, perubahan aplikasi, eksekusi backup, jadwal, koneksi tunnel, hingga tindakan administratif ke database dengan siaran langsung ke UI.
@@ -156,7 +163,7 @@ flowchart TB
     subgraph Core["NodePanel Core · server.js (:7000)"]
         direction TB
         HTTP["Express 4 HTTP Server<br/>Cookie Session + CSRF + Rate Limit"]
-        WS["WebSocket Server (/ws)<br/>Log · Stats · Tunnel · Audit"]
+        WS["WebSocket Server (/ws + /ws/pty)<br/>Log · Stats · Tunnel · Audit · Terminal PTY"]
         Proxy["Reverse Proxy (/s/:slug/*)<br/>HTTP + WS Upgrade + Rewrite Location"]
         API["REST API (/api/*)<br/>Auth · Apps · Files · Archive · DB · Backup · Cron"]
         HTTP --> Proxy
@@ -278,6 +285,10 @@ npm run fonts    # Mengekstrak ulang font .woff2 dari file HTML mockup ke public
 | :--- | :--- | :--- |
 | `PANEL_PORT` | `7000` | Port HTTP/WebSocket panel sekaligus target forwarding Cloudflare Tunnel |
 | `DATA_DIR` | `./data` | Direktori penyimpanan database SQLite, aplikasi, log, backup, runtime Node, dan `cloudflared` |
+| `NODEPANEL_PTY_ENGINE` | *(otomatis)* | Paksa engine terminal: `node-pty` atau `python3-pty` |
+| `NODEPANEL_PTY_IDLE_MS` | `1800000` | Idle timeout sesi terminal dalam milidetik; `0` menonaktifkan timeout |
+| `NODEPANEL_PTY_MAX_SESSIONS` | `12` | Batas total sesi terminal aktif di seluruh panel |
+| `NODEPANEL_PTY_MAX_PER_USER` | `4` | Batas sesi terminal aktif per akun |
 
 Contoh menjalankan pada port dan direktori data kustom:
 
@@ -430,6 +441,9 @@ server {
 ### 4. Checklist Security Hardening
 
 - [ ] **Ganti kata sandi `admin`** segera setelah login pertama, dan gunakan akun role `operator` untuk pengguna non-administrator.
+- [ ] **Batasi Terminal Host:** Scope `host` hanya tersedia untuk `admin` dan memberikan akses shell setara user proses panel. Pastikan akun admin tepercaya, dan periksa audit `terminal.open` / `terminal.close`.
+- [ ] **Pahami Batas Terminal Aplikasi:** Shell aplikasi berjalan sebagai user yang sama dengan panel, bukan sandbox. Operator dapat membaca file host yang dapat diakses user tersebut. Isolasi nyata memerlukan container atau system user terpisah.
+- [ ] **Teruskan WebSocket dengan Benar:** Reverse proxy harus meneruskan header `Upgrade`/`Connection` untuk `/ws` dan `/ws/pty`, serta mengirim `X-Forwarded-Proto` dan `X-Forwarded-Host` agar validasi origin tetap akurat.
 - [ ] **Batasi port di Firewall (`ufw`):** Aplikasi di dalam NodePanel mendengarkan `127.0.0.1:<port>`. Tutup akses publik langsung ke rentang port aplikasi (`3001+`) dan port `7000` bila sudah berada di balik Nginx/Caddy/Cloudflare Tunnel.
 - [ ] **Lindungi Aplikasi Internal:** Matikan opsi **Publik** pada pengaturan aplikasi bila aplikasi di `/s/<slug>/` hanya boleh diakses setelah login ke NodePanel.
 - [ ] **Kunci Backup Kritis:** Aktifkan fitur **Lock** pada snapshot backup penting agar tidak ikut terhapus oleh rotasi otomatis `max_backups`.
@@ -442,11 +456,12 @@ server {
 Buka setiap bagian di bawah ini untuk melihat detail arsitektural langsung dari implementasi kode aktual.
 
 <details>
-<summary><strong>1. Katalog 13 Halaman SPA &amp; Navigasi</strong></summary>
+<summary><strong>1. Katalog 14 Halaman SPA &amp; Navigasi</strong></summary>
 
 | Grup | Halaman | Route Hash | Fungsi Utama |
 | :--- | :--- | :--- | :--- |
 | **Server** | **Konsol** | `#/konsol` | Log real-time, input `stdin`, kontrol start/stop/restart/kill, grafik CPU/RAM/disk/net, ringkasan |
+| **Server** | **Terminal** | `#/terminal` | Shell interaktif PTY + xterm: scope aplikasi/host, resize, copy/paste, reconnect, dan layar penuh |
 | **Server** | **File** | `#/file` | File manager ber-sandbox, editor kode/teks, multi-upload, pencarian, ekstrak & import arsip |
 | **Server** | **Database** | `#/database` | Pemindai file SQLite aplikasi, penampil skema tabel, dan konsol query SQL |
 | **Server** | **Jadwal** | `#/jadwal` | CRUD cron job (`node-cron`), 6 jenis aksi, toggle aktif/nonaktif, dan eksekusi manual |
@@ -478,6 +493,8 @@ Seluruh endpoint mutasi (`POST`, `PUT`, `PATCH`, `DELETE`) mewajibkan header **`
 | **Aplikasi & Proses** | `POST` | `/api/apps/:slug/start` · `stop` · `restart` · `kill` | Kontrol siklus hidup proses |
 | **Aplikasi & Proses** | `POST` | `/api/apps/:slug/install` | Jalankan instalasi dependency (`npm`/`pnpm`/`yarn`) |
 | **Aplikasi & Proses** | `POST` | `/api/apps/:slug/input` | Kirim baris teks ke `stdin` proses berjalan |
+| **Terminal PTY** | `GET` | `/api/terminal/info` | Ketersediaan engine, shell, scope, dan batas sesi terminal |
+| **Terminal PTY** | `WS` | `/ws/pty?scope=app\|host&slug=<slug>&cols=80&rows=24` | Shell interaktif PTY (cookie sesi; host hanya admin) |
 | **Aplikasi & Proses** | `GET` / `DELETE` | `/api/apps/:slug/logs`, `/api/apps/:slug/logs/download` | Baca, hapus, & unduh log aplikasi |
 | **Aplikasi & Proses** | `GET` | `/api/apps/:slug/stats`, `/api/apps/:slug/activity` | Telemetri resource & riwayat audit per aplikasi |
 | **Import & Arsip** | `POST` / `DELETE` | `/api/import/inspect`, `/api/import/:token` | Unggah & inspeksi ZIP/TAR.GZ, atau batalkan sesi |
@@ -516,9 +533,9 @@ curl -b cookies.txt -H "x-csrf-token: $CSRF" -H 'content-type: application/json'
 </details>
 
 <details>
-<summary><strong>3. Protokol WebSocket Real-Time (<code>/ws</code>)</strong></summary>
+<summary><strong>3. Protokol WebSocket Real-Time (<code>/ws</code> &amp; <code>/ws/pty</code>)</strong></summary>
 
-Koneksi WebSocket pada `/ws` diautentikasi menggunakan cookie `np_session` saat handshake HTTP `upgrade` dan dijaga dengan heartbeat `ping`/`pong`.
+Koneksi WebSocket pada `/ws` dan `/ws/pty` diautentikasi menggunakan cookie `np_session` saat handshake HTTP `upgrade`, divalidasi terhadap header `Origin`, dan dijaga dengan heartbeat `ping`/`pong`.
 
 | Tipe Pesan (`type`) | Arah | Deskripsi Payload |
 | :--- | :--- | :--- |
@@ -534,6 +551,21 @@ Koneksi WebSocket pada `/ws` diautentikasi menggunakan cookie `np_session` saat 
 | `apps-changed` | Server → Client | Sinyal sinkronisasi ulang daftar aplikasi di seluruh tab terbuka |
 | `settings` | Server → Client | Pembaruan pengaturan global panel |
 | `audit` | Server → Client | Entri audit log terbaru secara real-time |
+
+**Protokol terminal `/ws/pty`:**
+
+| Tipe / Format | Arah | Deskripsi |
+| :--- | :--- | :--- |
+| `ready` | Server → Client | Shell siap (`id`, `engine`, `shell`, `cwd`, `cols`, `rows`) |
+| binary frame | Server → Client | Output PTY mentah (UTF-8) untuk ditulis langsung ke xterm.js |
+| binary frame | Client → Server | Input mentah opsional; server meneruskannya ke PTY |
+| `input` | Client → Server | `{ type: "input", data: "..." }` — ketikan, paste, atau control sequence |
+| `resize` | Client → Server | `{ type: "resize", cols, rows }` — sinkronisasi ukuran TTY |
+| `ping` / `pong` | Dua arah | Keep-alive terminal (`{ type: "ping" }` → `{ type: "pong", t }`) |
+| `exit` | Server → Client | Shell selesai (`code`, `signal`, opsional `error`) |
+| `error` | Server → Client | Gagal membuka sesi (misalnya limit tercapai atau engine tidak tersedia) |
+
+Sesi bersifat **ephemeral**: menutup WebSocket atau berpindah halaman menghentikan shell. Reconnect membuka shell baru.
 
 </details>
 
@@ -590,13 +622,15 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 .
 ├── server.js                      # Entrypoint HTTP + WebSocket + Static + Proxy
 ├── start.sh                       # Launcher satu perintah (cek Node ≥20, install, font, start)
-├── package.json                   # Dependensi minimal (express, ws, http-proxy, node-cron, busboy)
+├── package.json                   # Dependensi minimal (express, ws, http-proxy, node-cron, busboy, xterm, node-pty opsional)
 ├── src/
 │   ├── db.js                      # Inisialisasi SQLite (node:sqlite), skema 8 tabel, seed default
 │   ├── auth.js                    # Login, cookie sesi, CSRF, rate limit, RBAC
 │   ├── audit.js                   # Pencatatan aktivitas & broadcast real-time
 │   ├── apps.js                    # CRUD aplikasi, alokasi port, npm/pnpm/yarn install
 │   ├── processes.js               # Spawn/stop/restart/kill, ring buffer log, stdin, backoff
+│   ├── pty.js                     # Manajer terminal PTY (node-pty + fallback python, limit & idle)
+│   ├── pty-helper.py              # Bridge PTY fallback berbasis modul pty Python 3
 │   ├── runtimes.js                # Unduh runtime Node 18/20/22/24 + verifikasi SHA-256
 │   ├── stats.js                   # Sampling /proc (CPU, RSS memory, disk, jaringan)
 │   ├── files.js                   # Sandbox file manager & pencarian
@@ -621,7 +655,7 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 │       ├── ui.js                  # Ikon SVG, formatter, modal, toast
 │       ├── create.js              # Wizard pembuatan server baru
 │       ├── import.js              # Wizard import arsip ZIP/TAR.GZ
-│       └── pages/*.js             # 13 modul halaman + helper common.js
+│       └── pages/*.js             # 14 modul halaman + helper common.js
 ├── scripts/
 │   └── extract-mockup-fonts.js    # Ekstraktor font dari file HTML mockup
 ├── docs/
@@ -644,7 +678,10 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 | Unduhan runtime Node gagal | Gangguan DNS/jaringan ke `nodejs.org` | Cek koneksi internet & DNS; unduhan hanya dilakukan sekali per versi ke `DATA_DIR/runtimes/` |
 | Login berhasil lalu kembali ke `/login` | Cookie diblokir atau mismatch HTTPS/hostname | Akses lewat hostname konsisten (`localhost` vs IP) dan pastikan reverse proxy mengirim `X-Forwarded-Proto: https` |
 | Error `502` saat membuka `/s/<slug>/` | Proses app mati atau listen bukan di `PORT` / `127.0.0.1` | Pastikan server berstatus *Running* dan menggunakan `process.env.PORT` pada `127.0.0.1` atau `0.0.0.0` |
-| WebSocket konsol/statistik terputus di balik Nginx | Header `Upgrade` tidak diteruskan | Tambahkan `proxy_set_header Upgrade` & `Connection` pada blok Nginx (lihat panduan operasional) |
+| WebSocket konsol/statistik/terminal terputus di balik Nginx | Header `Upgrade` tidak diteruskan | Tambahkan `proxy_set_header Upgrade` & `Connection` pada blok Nginx (lihat panduan operasional), termasuk lokasi `/ws/pty` |
+| Terminal menampilkan “Engine PTY tidak tersedia” | `node-pty` gagal dimuat dan `python3` tidak tersedia | Pasang build tools + `npm rebuild node-pty`, atau pasang `python3` agar fallback `pty-helper.py` aktif |
+| Terminal terputus saat pindah halaman | Sesi memang ephemeral | Buka kembali halaman Terminal; shell baru akan dibuat. Untuk sesi persisten, gunakan `tmux`/`screen` di dalam shell |
+| Tombol Tempel gagal / clipboard ditolak | Browser membatasi Clipboard API pada HTTP non-localhost | Gunakan HTTPS (tunnel/reverse proxy) atau shortcut `Ctrl+Shift+V` |
 | Import ZIP gagal `413` atau tool tidak ada | Ukuran melewati `max_zip_mb` atau belum ada `unzip`/`7z` | Sesuaikan `max_zip_mb` atau pasang `unzip` / `p7zip-full` di host Linux |
 | Ingin reset panel ke kondisi bersih | Ingin menghapus seluruh state & akun | Hentikan panel, hapus direktori `DATA_DIR`, lalu jalankan ulang |
 
@@ -655,7 +692,7 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 ### Roadmap
 - [ ] **Prioritas Dekat:** Dukungan konfigurasi *Named Cloudflare Tunnel* langsung dari halaman Jaringan
 - [ ] **Prioritas Dekat:** Dukungan unduhan runtime **Linux ARM64** (Raspberry Pi / VPS ARM)
-- [ ] **Menengah:** Terminal shell interaktif penuh berbasis **PTY** (`node-pty` / xterm)
+- [x] **Selesai:** Terminal shell interaktif penuh berbasis **PTY** (`node-pty` / xterm) dengan scope aplikasi &amp; host
 - [ ] **Menengah:** 2FA (**TOTP**) untuk akun administrator & internasionalisasi (**ID / EN**)
 - [ ] **Jangka Panjang:** Sinkronisasi backup terjadwal ke object storage (*S3-compatible*) & agen multi-node jarak jauh
 

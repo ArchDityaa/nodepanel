@@ -32,6 +32,15 @@ if [ ! -d node_modules ] || [ ! -f node_modules/express/package.json ]; then
 fi
 ok "Dependency siap"
 
+# --- Engine terminal PTY (opsional) ---
+if node -e "require('node-pty')" >/dev/null 2>&1; then
+  ok "Terminal PTY: node-pty"
+elif command -v python3 >/dev/null 2>&1; then
+  warn "node-pty tidak tersedia; Terminal memakai fallback python3 pty."
+else
+  warn "node-pty dan python3 tidak tersedia; halaman Terminal akan nonaktif."
+fi
+
 # --- Font mockup (opsional, hanya bila belum ada) ---
 if [ ! -d public/fonts ] || [ -z "$(ls -A public/fonts 2>/dev/null || true)" ]; then
   if [ -f "NodePanel – Dashboard Hosting Node.js.html" ]; then

@@ -23,6 +23,7 @@ function createRoutes(ctx) {
     stats,
     tunnel,
     runtimes,
+    ptyManager,
     settingsHelpers,
     broadcast,
     dataDir,
@@ -1097,6 +1098,10 @@ function createRoutes(ctx) {
   );
 
   // ---------- Utilitas ----------
+  app.get('/api/terminal/info', (req, res) => {
+    res.json(ptyManager.info(req.user));
+  });
+
   app.get(
     '/api/ports',
     wrap(async (req, res) => {
