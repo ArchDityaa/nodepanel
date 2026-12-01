@@ -10,6 +10,7 @@ import {
   fmtTime,
   sparkline,
   lineChart,
+  updateLineChart,
   toast,
   modal,
   confirmDialog,
@@ -31,6 +32,18 @@ function limitLabel(mb) {
   if (n >= 1024 && n % 1024 === 0) return `${n / 1024} GiB`;
   if (n >= 1024) return `${(n / 1024).toFixed(1).replace('.', ',')} GiB`;
   return `${n} MiB`;
+}
+
+function fmtCpu(value) {
+  const n = Number(value) || 0;
+  if (!n) return '0%';
+  return `${n < 10 ? n.toFixed(1).replace('.', ',') : Math.round(n)}%`;
+}
+
+function fmtMem(value) {
+  const n = Number(value) || 0;
+  if (!n) return '0 MiB';
+  return `${n < 100 ? n.toFixed(1).replace('.', ',') : Math.round(n)} MiB`;
 }
 
 function statusMeta(status) {
@@ -124,20 +137,20 @@ export async function mount(root, { refreshChrome } = {}) {
     const [netNum, netUnit] = netRate.split(' ');
     const cpuHist = history.map((h) => h.cpu || 0);
     const memHist = history.map((h) => (h.mem || 0) / 1048576);
-    const diskHist = history.map((h) => (h.disk || diskBytes) / 1048576);
+    const diskHist = history.map((h) => (h.disk !== undefined ? h.disk : diskBytes) / 1048576);
     return `
       <div class="card"><div class="sh"><span>CPU</span>${icon('cpu')}</div>
-        <b class="v" id="cpuVal">${Math.round(cpu)}%<small> / 100%</small></b>
+        <b class="v" id="cpuVal">${fmtCpu(cpu)}<small> / 100%</small></b>
         <div class="bar"><i id="cpuBar" style="width:${cpu}%"></i></div>
-        <span id="cpuSpark">${sparkline(cpuHist)}</span></div>
+        <span id="cpuSpark">${sparkline(cpuHist, { min: 0 })}</span></div>
       <div class="card"><div class="sh"><span>Memori</span>${icon('memory')}</div>
-        <b class="v" id="memVal">${Math.round(memMb)} MiB<small> / ${limitLabel(memLimit)}</small></b>
+        <b class="v" id="memVal">${fmtMem(memMb)}<small> / ${limitLabel(memLimit)}</small></b>
         <div class="bar"><i id="memBar" style="width:${memPct}%"></i></div>
-        <span id="memSpark">${sparkline(memHist)}</span></div>
+        <span id="memSpark">${sparkline(memHist, { min: 0 })}</span></div>
       <div class="card"><div class="sh"><span>Disk</span>${icon('disk')}</div>
         <b class="v" id="diskVal">${fmtBytes(diskBytes)}<small> / ${limitLabel(diskLimit)}</small></b>
         <div class="bar"><i id="diskBar" style="width:${diskPct}%"></i></div>
-        <span id="diskSpark">${sparkline(diskHist)}</span></div>
+        <span id="diskSpark">${sparkline(diskHist, { min: 0 })}</span></div>
       <div class="card"><div class="sh"><span>Jaringan</span>${icon('arrows')}</div>
         <b class="v" id="netVal">${netNum} <small>${netUnit} masuk</small></b>
         <p class="nt" id="netSub">${fmtRate(net.tx)} keluar · total ${fmtBytes(net.total)}</p>
@@ -236,6 +249,7 @@ export async function mount(root, { refreshChrome } = {}) {
       </div>
     </section>
     <section class="stats" aria-label="Penggunaan sumber daya" id="statsGrid">${statHtml()}</section>
+    <p class="tiny muted" id="statNote" aria-live="polite" style="margin:8px 2px 0">${current.running ? 'Live · diperbarui tiap 2 detik' : 'Server berhenti — grafik idle'}</p>
     <section class="cols">
       <div class="left">
         <div class="card term">
@@ -278,23 +292,33 @@ export async function mount(root, { refreshChrome } = {}) {
   }
 
   function konsolTabHtml() {
+    const disabled = !current.running;
+    const warn = disabled
+      ? `<p class="tiny warn" style="margin:4px 0 0">Aplikasi tidak berjalan. Klik Start sebelum mengetik perintah.</p>`
+      : `<p class="tiny muted" style="margin:4px 0 0">Beberapa aplikasi tidak membaca input konsol — perintah dikirim namun tidak ada respons.</p>`;
     return `
       <div class="log" role="log" aria-label="Output konsol" id="logBox">
         ${logEntries.map(logLine).join('')}
         <p><span class="cur"></span></p>
       </div>
-      <form class="cmd" id="cmdForm" autocomplete="off"><span>$</span><input placeholder="Ketik perintah lalu tekan Enter…" aria-label="Perintah konsol" id="cmdInput"><button class="btn bs" type="submit" aria-label="Kirim perintah">${icon('send')}</button></form>`;
+      <form class="cmd" id="cmdForm" autocomplete="off"><span>$</span><input placeholder="Ketik perintah lalu tekan Enter…" aria-label="Perintah konsol" id="cmdInput"${disabled ? ' disabled' : ''}><button class="btn bs" type="submit" aria-label="Kirim perintah"${disabled ? ' disabled' : ''}>${icon('send')}</button></form>
+      ${warn}`;
+  }
+
+  function chartSeries() {
+    const memLimit = Number(current.mem_limit) || 1024;
+    const diskLimit = Number(current.disk_limit) || 5120;
+    return [
+      { values: history.map((h) => h.cpu || 0), color: '#504B38' },
+      { values: history.map((h) => Math.min(100, ((h.mem || 0) / 1048576 / memLimit) * 100)), color: '#B9B28A' },
+      { values: history.map((h) => Math.min(100, ((h.disk || 0) / 1048576 / diskLimit) * 100)), color: '#8A8B5C' },
+    ];
   }
 
   function grafikTabHtml() {
-    const cpuSeries = history.map((h) => h.cpu || 0);
-    const memSeries = history.map((h) => Math.min(100, ((h.mem || 0) / 1048576 / (current.mem_limit || 1024)) * 100));
     return `<div style="padding:16px 18px 22px">
-      <div class="legend"><span><i></i>CPU (%)</span><span><i class="alt"></i>Memori (% dari batas)</span><span class="muted">150 sampel terakhir · 2 dtk</span></div>
-      ${lineChart([
-        { values: cpuSeries, color: '#504B38' },
-        { values: memSeries, color: '#B9B28A' },
-      ])}
+      <div class="legend"><span><i></i>CPU (%)</span><span><i class="alt"></i>Memori (% kuota)</span><span><i class="disk"></i>Disk (% kuota)</span><span class="muted">150 sampel terakhir · 2 dtk</span></div>
+      <div id="statChartWrap">${lineChart(chartSeries(), { max: 100 })}</div>
     </div>`;
   }
 
@@ -344,8 +368,8 @@ export async function mount(root, { refreshChrome } = {}) {
       const el = root.querySelector(id);
       if (el) el.innerHTML = html;
     };
-    set('#cpuVal', `${Math.round(cpu)}%<small> / 100%</small>`);
-    set('#memVal', `${Math.round(memMb)} MiB<small> / ${limitLabel(memLimit)}</small>`);
+    set('#cpuVal', `${fmtCpu(cpu)}<small> / 100%</small>`);
+    set('#memVal', `${fmtMem(memMb)}<small> / ${limitLabel(memLimit)}</small>`);
     set('#diskVal', `${fmtBytes(diskBytes)}<small> / ${limitLabel(diskLimit)}</small>`);
     const netRate = fmtRate(net.rx);
     const [netNum, netUnit] = netRate.split(' ');
@@ -357,13 +381,20 @@ export async function mount(root, { refreshChrome } = {}) {
     if (memBar) memBar.style.width = `${Math.min(100, (memMb / memLimit) * 100)}%`;
     const diskBar = root.querySelector('#diskBar');
     if (diskBar) diskBar.style.width = `${Math.min(100, (diskBytes / (diskLimit * 1048576)) * 100)}%`;
-    set('#cpuSpark', sparkline(history.map((h) => h.cpu || 0)));
-    set('#memSpark', sparkline(history.map((h) => (h.mem || 0) / 1048576)));
-    set('#diskSpark', sparkline(history.map((h) => (h.disk || diskBytes) / 1048576)));
-    set('#netSpark', sparkline(netHistory));
+    set('#cpuSpark', sparkline(history.map((h) => h.cpu || 0), { min: 0 }));
+    set('#memSpark', sparkline(history.map((h) => (h.mem || 0) / 1048576), { min: 0 }));
+    set('#diskSpark', sparkline(history.map((h) => (h.disk !== undefined ? h.disk : diskBytes) / 1048576), { min: 0 }));
+    set('#netSpark', sparkline(netHistory, { min: 0 }));
+    const note = root.querySelector('#statNote');
+    if (note) {
+      note.textContent =
+        current.status === 'running' || current.status === 'starting'
+          ? 'Live · diperbarui tiap 2 detik'
+          : 'Server berhenti — grafik idle';
+    }
     if (tab === 'grafik') {
-      const content = root.querySelector('#tabContent');
-      if (content) content.innerHTML = grafikTabHtml();
+      const svg = root.querySelector('#statChartWrap .chart');
+      if (svg) updateLineChart(svg, chartSeries(), { max: 100 });
     }
   }
 
@@ -432,11 +463,15 @@ export async function mount(root, { refreshChrome } = {}) {
       if (!line) return;
       historyCmds.push(line);
       idx = historyCmds.length;
-      input.value = '';
+      // Jangan kosongkan input sebelum request selesai — biarkan pengguna melihat apa yang diketik jika gagal.
       try {
         await api(`/api/apps/${current.slug}/input`, { method: 'POST', body: { line } });
+        // Hanya kosongkan input saat berhasil.
+        input.value = '';
+        // Tampilkan perintah yang dikirim di log konsol sebagai umpan balik segera.
+        appendLogs([`$ ${line}`]);
       } catch (err) {
-        toast(err.message, 'err');
+        toast(err.message || 'Gagal mengirim perintah.', 'err');
       }
     });
     input.addEventListener('keydown', (e) => {
@@ -456,6 +491,14 @@ export async function mount(root, { refreshChrome } = {}) {
   }
 
   function bindStatic() {
+    root.querySelectorAll('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (tab === btn.dataset.tab) return;
+        tab = btn.dataset.tab;
+        renderTab();
+        updateStatsDom();
+      });
+    });
     root.querySelector('#btnDownloadLog')?.addEventListener('click', () => {
       window.location.href = `/api/apps/${current.slug}/logs/download`;
     });
@@ -670,6 +713,8 @@ export async function mount(root, { refreshChrome } = {}) {
         current.running = false;
       }
       updateHeader();
+      updateStatsDom();
+      if (tab === 'konsol') renderTab();
       if (msg.app.status === 'crashed') {
         root.querySelector('#fileList');
       }

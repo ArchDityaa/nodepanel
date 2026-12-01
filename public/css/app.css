@@ -194,6 +194,7 @@ textarea.in{min-height:120px;padding:10px 12px;resize:vertical;font-family:'JetB
 .legend span{display:inline-flex;align-items:center;gap:7px}
 .legend i{width:12px;height:3px;border-radius:2px;background:#504B38;display:inline-block}
 .legend i.alt{background:#B9B28A}
+.legend i.disk{background:#8A8B5C}
 .editor{width:100%;min-height:52vh;font:13px/1.65 'JetBrains Mono',ui-monospace,monospace;background:#F8F3D9;border:1.5px solid #B9B28A;border-radius:10px;padding:12px;resize:vertical;tab-size:2;white-space:pre}
 .breadcrumb{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:#5F5A45}
 .breadcrumb button{background:transparent;border:0;padding:2px 4px;border-radius:6px;font-size:13px}
@@ -298,3 +299,10 @@ textarea.in{min-height:120px;padding:10px 12px;resize:vertical;font-family:'JetB
 .imp-summary .tag{font-size:11px}
 #impOpts{margin-top:6px}
 .card.dropping{outline:3px dashed #504B38;outline-offset:-6px;background:#EBE5C2}
+
+/* ===== Toast notifications ===== */
+.toasts{position:fixed;top:16px;right:16px;z-index:1000;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.toast{pointer-events:auto;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:10px;color:#fff;font-size:13.5px;min-width:240px;box-shadow:0 4px 12px rgba(0,0,0,.15);animation:toastIn .18s ease-out}
+.toast.err{background:#7a3b3b;border:1px solid #a45a5a}
+.toast.ok{background:#4a6a4a;border:1px solid #6a8a6a}
+@keyframes toastIn{from{transform:translateX(120px);opacity:0}to{transform:translateX(0);opacity:1}}

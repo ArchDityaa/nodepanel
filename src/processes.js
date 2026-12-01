@@ -185,7 +185,9 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit }) {
 
     child.stdout.on('data', (buf) => append(slug, buf.toString(), 'stdout'));
     child.stderr.on('data', (buf) => append(slug, buf.toString(), 'stderr'));
-    child.stdin.on('error', () => {});
+    child.stdin.on('error', (err) => {
+      append(slug, `[daemon] Error stdin: ${err.message}`, 'daemon');
+    });
     child.on('error', (err) => {
       st.lastError = err.message;
       append(slug, `[daemon] ${err.message}`, 'daemon');
