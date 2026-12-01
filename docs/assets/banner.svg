@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="NodePanel — Dashboard Hosting Node.js Local-First">
+  <defs>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#B9B28A" opacity="0.35"/>
+    </pattern>
+    <linearGradient id="cardGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F8F3D9"/>
+      <stop offset="100%" stop-color="#EFE9CA"/>
+    </linearGradient>
+    <linearGradient id="termGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#504B38"/>
+      <stop offset="100%" stop-color="#413D2D"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer card -->
+  <rect x="2" y="2" width="1196" height="316" rx="18" fill="url(#cardGrad)" stroke="#B9B28A" stroke-width="2"/>
+  <rect x="2" y="2" width="1196" height="316" rx="18" fill="url(#dots)"/>
+
+  <!-- Subtle corner accent -->
+  <rect x="2" y="2" width="1196" height="8" rx="4" fill="#504B38" opacity="0.9"/>
+
+  <!-- Left: Brand mark + Eyebrow -->
+  <g transform="translate(54, 46)">
+    <rect x="0" y="0" width="48" height="48" rx="12" fill="#504B38"/>
+    <path d="M14 17l7 7-7 7" fill="none" stroke="#F8F3D9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="24" y1="31" x2="35" y2="31" stroke="#EBE5C2" stroke-width="3" stroke-linecap="round"/>
+
+    <rect x="64" y="9" width="234" height="30" rx="15" fill="#EBE5C2" stroke="#B9B28A" stroke-width="1.2"/>
+    <text x="181" y="29" text-anchor="middle" font-family="'Space Grotesk', 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4" fill="#504B38">LOCAL-FIRST NODE HOSTING</text>
+  </g>
+
+  <!-- Title & Tagline -->
+  <text x="54" y="152" font-family="'Space Grotesk', 'Segoe UI', system-ui, sans-serif" font-size="54" font-weight="700" letter-spacing="-1" fill="#504B38">NodePanel</text>
+  <text x="54" y="188" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="18.5" font-weight="500" fill="#5F5A45">Panel hosting Node.js lengkap di satu mesin: proses nyata, konsol</text>
+  <text x="54" y="214" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="18.5" font-weight="500" fill="#5F5A45">real-time, file manager, SQLite, backup, cron &amp; Quick Tunnel.</text>
+
+  <!-- Bottom Feature Pills -->
+  <g transform="translate(54, 244)" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="600" fill="#504B38">
+    <rect x="0" y="0" width="118" height="32" rx="9" fill="#EBE5C2" stroke="#B9B28A" stroke-width="1.2"/>
+    <text x="59" y="21" text-anchor="middle">Node 18 – 24</text>
+
+    <rect x="128" y="0" width="132" height="32" rx="9" fill="#EBE5C2" stroke="#B9B28A" stroke-width="1.2"/>
+    <text x="194" y="21" text-anchor="middle">Express 4 + WS</text>
+
+    <rect x="270" y="0" width="122" height="32" rx="9" fill="#EBE5C2" stroke="#B9B28A" stroke-width="1.2"/>
+    <text x="331" y="21" text-anchor="middle">SQLite Native</text>
+
+    <rect x="402" y="0" width="154" height="32" rx="9" fill="#504B38"/>
+    <text x="479" y="21" text-anchor="middle" fill="#F8F3D9">Cloudflare Tunnel</text>
+  </g>
+
+  <!-- Right: Mini Console Card -->
+  <g transform="translate(684, 42)">
+    <rect x="0" y="0" width="462" height="236" rx="14" fill="url(#termGrad)" stroke="#3B3728" stroke-width="1.5"/>
+
+    <!-- Console top bar -->
+    <rect x="0" y="0" width="462" height="40" rx="14" fill="#3B3728"/>
+    <rect x="0" y="24" width="462" height="16" fill="#3B3728"/>
+    <circle cx="22" cy="20" r="5" fill="#B9B28A"/>
+    <circle cx="38" cy="20" r="5" fill="#EBE5C2"/>
+    <circle cx="54" cy="20" r="5" fill="#F8F3D9"/>
+    <text x="74" y="24" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="600" fill="#EBE5C2">konsol · express-api (:3001)</text>
+
+    <!-- Status pill -->
+    <rect x="358" y="9" width="88" height="22" rx="11" fill="#EBE5C2"/>
+    <circle cx="373" cy="20" r="3.8" fill="#3C873A"/>
+    <text x="383" y="24" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="11" font-weight="700" fill="#504B38">ONLINE</text>
+
+    <!-- Log lines -->
+    <g font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5">
+      <text x="20" y="72" fill="#B9B28A">[daemon]</text>
+      <text x="88" y="72" fill="#F8F3D9">Memulai express-api · Node.js 22</text>
+
+      <text x="20" y="98" fill="#B9B28A">[verify]</text>
+      <text x="88" y="98" fill="#EBE5C2">Checksum SHA-256 runtime valid</text>
+
+      <text x="20" y="124" fill="#B9B28A">[stdout]</text>
+      <text x="88" y="124" fill="#F8F3D9">Server listening 127.0.0.1:3001</text>
+
+      <text x="20" y="150" fill="#B9B28A">[proxy ]</text>
+      <text x="88" y="150" fill="#EBE5C2">HTTP + WS aktif di /s/express-api/</text>
+
+      <text x="20" y="176" fill="#B9B28A">[tunnel]</text>
+      <text x="88" y="176" fill="#F8F3D9">https://*.trycloudflare.com</text>
+    </g>
+
+    <!-- Telemetry strip -->
+    <line x1="18" y1="196" x2="444" y2="196" stroke="#B9B28A" stroke-opacity="0.28" stroke-width="1"/>
+    <g transform="translate(20, 218)" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#EBE5C2">
+      <text x="0" y="0">CPU 1.8%</text>
+      <text x="108" y="0">RAM 42.4 MiB</text>
+      <text x="236" y="0">SQLite WAL</text>
+      <text x="348" y="0" fill="#B9B28A">/proc · 2s</text>
+    </g>
+  </g>
+</svg>
