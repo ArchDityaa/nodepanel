@@ -328,11 +328,21 @@ function renderShell() {
     openNotifications(e.currentTarget.parentElement);
   });
   setupSearch();
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      const input = document.getElementById('globalSearch');
+      if (input && document.contains(input)) {
+        e.preventDefault();
+        input.focus();
+        input.select();
+      }
+    }
+  });
   const searchInput = document.getElementById('globalSearch');
   if (searchInput) {
     const mq = window.matchMedia('(max-width: 860px)');
     const syncPlaceholder = () => {
-      searchInput.placeholder = mq.matches ? 'Cari server, file…' : 'Cari server, file, atau perintah…';
+      searchInput.placeholder = mq.matches ? 'Cari server, file…' : 'Cari server, file, atau perintah… (Ctrl+K)';
     };
     syncPlaceholder();
     mq.addEventListener?.('change', syncPlaceholder);
@@ -382,6 +392,7 @@ async function route() {
   const view = document.getElementById('view');
   if (!view) return;
   setCrumb();
+  document.title = `${PAGE_LABEL[currentPage] || 'Konsol'} · ${state.settings?.panel_name || 'NodePanel'}`;
   document.querySelector('.side')?.classList.remove('mnav-open');
   document.getElementById('mNavMore')?.setAttribute('aria-expanded', 'false');
   if (typeof currentCleanup === 'function') {
