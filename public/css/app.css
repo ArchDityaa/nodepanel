@@ -1004,4 +1004,20 @@ body.log-full-open { overflow: hidden; }
   .beranda-app { transition: transform .18s ease, border-color .18s ease; }
   .beranda-app:hover { transform: translateY(-2px); }
 }
+@media (min-width: 861px) {
+  * { scrollbar-width: thin; scrollbar-color: rgba(80,75,56,.45) transparent; }
+  *::-webkit-scrollbar { display: block !important; width: 10px; height: 10px; }
+  *::-webkit-scrollbar-thumb { background: rgba(80,75,56,.35); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+  *::-webkit-scrollbar-thumb:hover { background: rgba(80,75,56,.55); background-clip: padding-box; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  :focus-visible { outline: 2px solid var(--c4); outline-offset: 2px; border-radius: 4px; }
+  .side :focus-visible { outline-color: var(--c1); }
+}
+@media (min-width: 861px) and (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
 
