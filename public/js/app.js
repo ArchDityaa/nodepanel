@@ -9,7 +9,7 @@ import {
   navigate,
   parseRoute,
   download,
-} from './api.js';
+} from './api.js?v=2';
 import { icon, esc, initials, toast, modal, copyText, fmtUptime } from './ui.js';
 
 const APP_PAGES = new Set([
@@ -69,9 +69,9 @@ const NAV = [
 ];
 
 const PAGE_MODULES = {
-  konsol: () => import('./pages/console.js?v=3'),
+  konsol: () => import('./pages/console.js?v=4'),
   terminal: () => import('./pages/terminal.js'),
-  file: () => import('./pages/files.js'),
+  file: () => import('./pages/files.js?v=2'),
   database: () => import('./pages/database.js'),
   jadwal: () => import('./pages/schedules.js'),
   pengguna: () => import('./pages/users.js'),
@@ -79,7 +79,7 @@ const PAGE_MODULES = {
   jaringan: () => import('./pages/network.js'),
   startup: () => import('./pages/startup.js'),
   pengaturan: () => import('./pages/settings.js'),
-  server: () => import('./pages/servers.js'),
+  server: () => import('./pages/servers.js?v=2'),
   node: () => import('./pages/nodes.js'),
   template: () => import('./pages/templates.js'),
   admin: () => import('./pages/admin.js'),

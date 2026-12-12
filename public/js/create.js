@@ -1,4 +1,4 @@
-import { api, state, refreshApps, setActive, navigate } from './api.js';
+import { api, state, refreshApps, setActive, navigate } from './api.js?v=2';
 import { modal, toast, icon, esc } from './ui.js';
 
 const TEMPLATE_ICONS = { 'discord-bot': 'bot', 'express-api': 'api', 'telegram-bot': 'send', blank: 'node' };

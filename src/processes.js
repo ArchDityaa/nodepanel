@@ -123,6 +123,8 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
       exitCode: st.exitCode,
       retries: st.retries,
       lastError: st.lastError,
+      blocked: !!(st.blockedMissing && st.blockedMissing.length),
+      missingDependencies: st.blockedMissing || [],
     };
   }
 
@@ -134,7 +136,33 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
     return db.prepare('SELECT * FROM apps WHERE slug = ?').get(slug);
   }
 
-  async function start(slug, { reason = 'manual' } = {}) {
+  // Dependensi langsung dari package.json yang belum ada di node_modules.
+  function dependencyStatus(slug) {
+    const app = loadApp(slug);
+    if (!app) return { dependencies: [], missing: [] };
+    const root = appRoot(slug);
+    let pkg;
+    try {
+      pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+    } catch {
+      return { dependencies: [], missing: [] };
+    }
+    const deps = Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) }).filter(Boolean);
+    // Yarn Plug'n'Play tidak memakai node_modules konvensional.
+    if (fs.existsSync(path.join(root, '.pnp.cjs')) || fs.existsSync(path.join(root, '.pnp.loader.mjs'))) {
+      return { dependencies: deps, missing: [] };
+    }
+    const missing = deps.filter(
+      (name) => !fs.existsSync(path.join(root, 'node_modules', ...name.split('/'), 'package.json'))
+    );
+    return { dependencies: deps, missing };
+  }
+
+  function missingDependencies(slug) {
+    return dependencyStatus(slug).missing;
+  }
+
+  async function start(slug, { reason = 'manual', force = false } = {}) {
     const app = loadApp(slug);
     if (!app) throw new Error('Aplikasi tidak ditemukan');
     const st = ensureState(app);
@@ -154,6 +182,27 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
       append(slug, '[daemon] Tidak dimulai: masa aktif pemilik aplikasi telah habis.', 'daemon');
       return publicState(st);
     }
+    // Dependensi hilang: tahan start (bukan crash) agar tidak loop gagal berulang.
+    const missingDeps = force ? [] : dependencyStatus(slug).missing;
+    if (missingDeps.length) {
+      if (st.restartTimer) {
+        clearTimeout(st.restartTimer);
+        st.restartTimer = null;
+      }
+      st.status = 'stopped';
+      st.intentional = true;
+      st.stopping = false;
+      st.lastError = `Dependensi belum terinstall: ${missingDeps.join(', ')}`;
+      st.blockedMissing = missingDeps;
+      emitStatus(st);
+      append(
+        slug,
+        `[daemon] Start ditunda: dependensi belum terinstall (${missingDeps.join(', ')}). Install dependensi dulu, atau mulai juga secara paksa.`,
+        'daemon'
+      );
+      audit.log({ appId: app.id, action: 'app.start.blocked', detail: `Dependensi hilang: ${missingDeps.join(', ')}` });
+      return publicState(st);
+    }
     if (st.restartTimer) {
       clearTimeout(st.restartTimer);
       st.restartTimer = null;
@@ -164,6 +213,7 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
     st.startedAt = Date.now();
     st.exitCode = null;
     st.lastError = null;
+    st.blockedMissing = [];
     emitStatus(st);
     append(slug, `[daemon] Memulai ${app.name} · Node.js ${app.node_version} · port ${app.port}`, 'daemon');
 
@@ -336,11 +386,11 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
     return publicState(st);
   }
 
-  async function restart(slug) {
+  async function restart(slug, { force = false } = {}) {
     const st = states.get(slug);
     append(slug, '[daemon] Restart diminta…', 'daemon');
     if (st?.child) await stop(slug);
-    return start(slug, { reason: 'restart' });
+    return start(slug, { reason: 'restart', force });
   }
 
   function sendInput(slug, line) {
@@ -440,6 +490,8 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
     appRoot,
     states,
     ownerExpired,
+    dependencyStatus,
+    missingDependencies,
   };
 }
 

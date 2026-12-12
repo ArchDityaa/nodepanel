@@ -1,4 +1,4 @@
-import { api, activeApp } from '../api.js';
+import { api, activeApp } from '../api.js?v=2';
 import {
   icon,
   esc,

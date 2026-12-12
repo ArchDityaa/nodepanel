@@ -1,4 +1,4 @@
-import { state, api, activeApp, onWS, navigate, refreshApps } from '../api.js';
+import { state, api, activeApp, onWS, navigate, refreshApps } from '../api.js?v=2';
 import {
   icon,
   esc,
@@ -682,11 +682,88 @@ export async function mount(root, { refreshChrome } = {}) {
     root.querySelector('#btnDownloadLog')?.addEventListener('click', () => {
       window.location.href = `/api/apps/${current.slug}/logs/download`;
     });
+    const suggestInstallDeps = (missing) =>
+      new Promise((resolve) => {
+        let settled = false;
+        const done = (v) => {
+          if (!settled) {
+            settled = true;
+            resolve(v);
+          }
+        };
+        const list = (missing && missing.length ? missing : ['(dependensi proyek)']).map(esc).join('<br>');
+        modal({
+          title: 'Dependensi belum terinstall',
+          body: `<p style="margin:0 0 10px;font-size:14px;line-height:1.6">Aplikasi membutuhkan dependensi berikut yang belum terinstall:</p><div class="mono-box">${list}</div><p class="tiny muted" style="margin:10px 0 0">Panel menunda start agar aplikasi tidak crash berulang. Install sekarang, atau mulai juga secara paksa bila Anda yakin dependensi tidak diperlukan.</p>`,
+          footer: [
+            { label: 'Batal', onClick: () => done('cancel') },
+            { label: 'Mulai juga', onClick: () => done('force') },
+            { label: 'Install saja', onClick: () => done('install') },
+            { label: 'Install & Mulai', cls: 'dk', onClick: () => done('install-start') },
+          ],
+          onClose: () => done('cancel'),
+        });
+      });
+
+    const waitForDeps = async () => {
+      try {
+        await api(`/api/apps/${current.slug}/install`, { method: 'POST', body: {} });
+      } catch (err) {
+        toast(err.message, 'err');
+        return false;
+      }
+      toast('Menginstall dependensi… pantau progres di Konsol.', 'ok');
+      const npmDone = () =>
+        logEntries.filter((l) => /\[npm\] Selesai dengan kode/.test(String(l?.text ?? l ?? '')));
+      const baseDone = npmDone().length;
+      const deadline = Date.now() + 180000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const dones = npmDone();
+        if (dones.length > baseDone) {
+          const last = String(dones[dones.length - 1]?.text ?? dones[dones.length - 1] ?? '');
+          const code = (last.match(/kode (\d+)/) || [])[1];
+          if (code && code !== '0') {
+            toast('Instalasi dependensi gagal. Periksa log Konsol.', 'err');
+            return false;
+          }
+        }
+        try {
+          const st = await api(`/api/apps/${current.slug}/dependencies`);
+          if (st.installed) return true;
+        } catch {}
+      }
+      toast('Instalasi belum selesai dalam 3 menit. Periksa log Konsol.', 'err');
+      return false;
+    };
+
     const act = async (action) => {
       try {
         await api(`/api/apps/${current.slug}/${action}`, { method: 'POST', body: {} });
         toast(action === 'kill' ? 'Proses dimatikan paksa' : `Perintah ${action} dikirim`, 'ok');
       } catch (err) {
+        if (err.code === 'DEPENDENCIES_MISSING' && (action === 'start' || action === 'restart')) {
+          const choice = await suggestInstallDeps(err.missing || []);
+          if (choice === 'force') {
+            try {
+              await api(`/api/apps/${current.slug}/${action}`, { method: 'POST', body: { force: true } });
+              toast('Aplikasi dimulai tanpa dependensi (dipaksa)', 'ok');
+            } catch (e2) {
+              toast(e2.message, 'err');
+            }
+          } else if (choice === 'install' || choice === 'install-start') {
+            const ok = await waitForDeps();
+            if (ok && choice === 'install-start') {
+              try {
+                await api(`/api/apps/${current.slug}/${action}`, { method: 'POST', body: {} });
+                toast(`Perintah ${action} dikirim`, 'ok');
+              } catch (e2) {
+                toast(e2.code === 'DEPENDENCIES_MISSING' ? 'Dependensi masih belum lengkap. Coba install ulang sebentar lagi.' : e2.message, 'err');
+              }
+            }
+          }
+          return;
+        }
         toast(err.message, 'err');
       }
     };

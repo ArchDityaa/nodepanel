@@ -1,5 +1,10 @@
 /* ===== CSS asli dari mockup NodePanel ===== */
 :root{--c1:#F8F3D9;--c2:#EBE5C2;--c3:#B9B28A;--c4:#504B38;--mu:#5F5A45}
+/* Scrollbar disembunyikan di seluruh aplikasi agar tampilan bersih dan modern.
+   Pengguliran tetap berfungsi penuh (roda tetikus, sentuh, keyboard). */
+*{scrollbar-width:none;-ms-overflow-style:none}
+*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
+html{scrollbar-width:none}
 *{box-sizing:border-box}
 body{margin:0;font-family:Inter,system-ui,sans-serif;color:#504B38;background:#F8F3D9}
 h1,h2{font-family:'Space Grotesk',Inter,sans-serif;margin:0}
@@ -302,6 +307,9 @@ textarea.in{min-height:120px;padding:10px 12px;resize:vertical;font-family:'JetB
 .imp-progress{margin:14px 0 4px;padding:12px;border:1px solid #B9B28A;border-radius:10px;background:#F8F3D9}
 .imp-summary{margin-top:14px;padding:12px 14px;border:1px solid #B9B28A;border-radius:10px;background:#F8F3D9}
 .imp-summary .tag{font-size:11px}
+.wa-detect{margin-top:10px;border:1px solid #B9B28A;border-left:4px solid #504B38;border-radius:10px;background:#F8F3D9;padding:10px 12px;font-size:12.5px;display:flex;flex-direction:column;gap:6px}
+.wa-detect .wa-warn{color:#8A3B2E;font-weight:600}
+.wa-detect .i{width:15px;height:15px;vertical-align:-3px}
 #impOpts{margin-top:6px}
 .card.dropping{outline:3px dashed #504B38;outline-offset:-6px;background:#EBE5C2}
 

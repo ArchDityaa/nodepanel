@@ -37,7 +37,14 @@ export async function api(path, { method = 'GET', body, headers = {} } = {}) {
   }
   if (type.includes('application/json')) {
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `Permintaan gagal (${res.status})`);
+    if (!res.ok) {
+      const err = new Error(data.error || `Permintaan gagal (${res.status})`);
+      err.status = res.status;
+      err.code = data.code || '';
+      err.missing = data.missing || [];
+      err.data = data;
+      throw err;
+    }
     return data;
   }
   if (!res.ok) throw new Error((await res.text()) || `Permintaan gagal (${res.status})`);

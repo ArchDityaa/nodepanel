@@ -1,4 +1,4 @@
-import { state, api, activeApp, navigate } from '../api.js';
+import { state, api, activeApp, navigate } from '../api.js?v=2';
 import { icon, esc, toast, confirmDialog, copyText } from '../ui.js';
 import { openCreateServer } from '../create.js';
 

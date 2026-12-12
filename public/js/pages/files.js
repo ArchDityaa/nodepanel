@@ -1,4 +1,4 @@
-import { api, state, activeApp, navigate } from '../api.js';
+import { api, state, activeApp, navigate } from '../api.js?v=2';
 import {
   icon,
   esc,
@@ -10,7 +10,7 @@ import {
   promptDialog,
 } from '../ui.js';
 import { pageHead, noAppState, appPill, joinPath, parentPath } from './common.js';
-import { openImportIntoApp, openExtractArchive } from '../import.js';
+import { openImportIntoApp, openExtractArchive } from '../import.js?v=2';
 
 const ARCHIVE_RE = /\.(zip|tar\.gz|tgz|tar)$/i;
 

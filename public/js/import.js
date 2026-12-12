@@ -1,4 +1,4 @@
-import { api, state, refreshApps, setActive, navigate, onWS } from './api.js';
+import { api, state, refreshApps, setActive, navigate, onWS } from './api.js?v=2';
 import { icon, esc, fmtBytes, toast, modal } from './ui.js';
 
 const ARCHIVE_RE = /\.(zip|tar\.gz|tgz|tar)$/i;
@@ -35,6 +35,36 @@ function packageLine(info) {
   }${pkg.dependencies ? ` · ${pkg.dependencies} dependency` : ''}</span>`;
 }
 
+function waDetectHtml(info) {
+  const wa = info && info.whatsapp;
+  if (!wa || !wa.detected) return '';
+  const parts = [];
+  const libs = (wa.libraries || []).map((l) => esc(l.label || l.name)).join(', ');
+  if (libs) parts.push(`<div>Library terdeteksi: <b>${libs}</b></div>`);
+  if (wa.sessionFolders && wa.sessionFolders.length) {
+    const list = wa.sessionFolders
+      .map((s) => `<span class="mono">${esc(s.path)}</span> (${s.files} file)`)
+      .join(', ');
+    parts.push(
+      `<div class="wa-warn">${icon('warning')} Folder sesi WhatsApp ikut dalam arsip: ${list}. <b>Jangan bagikan arsip ini</b> — sesi tersebut bisa dipakai untuk masuk ke WhatsApp Anda.</div>`
+    );
+  }
+  if (wa.hardcodedPorts && wa.hardcodedPorts.length) {
+    const list = wa.hardcodedPorts.map((p) => `<span class="mono">${esc(p.file)}</span> memakai port tetap ${p.port}`).join('; ');
+    parts.push(
+      `<div class="wa-warn">${icon('warning')} ${list}. Panel menyediakan <span class="mono">PORT</span> — ubah kode agar membaca <span class="mono">process.env.PORT</span>.</div>`
+    );
+  }
+  const majors = (wa.recommendedNodeMajors || []).join(' atau ') || '20 atau 22';
+  parts.push(
+    `<div>Disarankan menjalankan proyek ini dengan <b>Node.js ${esc(majors)}</b>.${wa.enginesNode ? ` package.json mensyaratkan <span class="mono">${esc(wa.enginesNode)}</span>.` : ''}</div>`
+  );
+  return `<div class="wa-detect">
+    <div class="row between" style="gap:8px;flex-wrap:wrap"><b>${icon('bot')} Proyek WhatsApp terdeteksi</b><span class="tag on">WhatsApp</span></div>
+    ${parts.join('')}
+  </div>`;
+}
+
 function summary(info, filename) {
   return `<div class="imp-summary">
     <div class="row between" style="gap:10px;flex-wrap:wrap">
@@ -48,6 +78,7 @@ function summary(info, filename) {
       ${info.root ? `<span>folder akar: <b class="mono">${esc(info.root)}</b></span>` : ''}
     </div>
     <div style="margin-top:8px">${packageLine(info)}</div>
+    ${waDetectHtml(info)}
   </div>`;
 }
 
@@ -255,17 +286,18 @@ async function openWizard({ mode, app, preset }) {
 
   function renderOptions() {
     const pkg = info.package && !info.package.invalid ? info.package : null;
+    const wa = info.whatsapp || null;
     if (isCreate) {
       const suggested = String(preset.name || pkg?.name || '');
       const safeName = suggested.replace(/[^a-zA-Z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 41);
-      const defNode = state.settings?.default_node || versions()[0];
+      const defNode = wa?.detected && versions().includes('20') ? '20' : state.settings?.default_node || versions()[0];
       opts.innerHTML = `
         <div class="grid2" style="gap:12px">
           <label class="fld"><span class="fl">Nama server</span><input class="in" id="impName" maxlength="41" value="${esc(safeName)}" placeholder="imported-app"></label>
           <label class="fld"><span class="fl">Port (kosong = otomatis)</span><input class="in mono" id="impPort" type="number" min="1024" max="65535" placeholder="otomatis"></label>
         </div>
         <div class="grid2" style="gap:12px">
-          <label class="fld"><span class="fl">Versi Node.js</span><select class="in" id="impNode">${nodeOptions(defNode)}</select></label>
+          <label class="fld"><span class="fl">Versi Node.js</span><select class="in" id="impNode">${nodeOptions(defNode)}</select>${wa?.detected ? '<span class="tiny muted" style="display:block;margin-top:6px">Disarankan Node.js 20 atau 22 untuk proyek WhatsApp ini (sudah dipilihkan).</span>' : ''}</label>
           <label class="fld"><span class="fl">Package manager</span><select class="in" id="impPm"><option value="npm">npm</option><option value="pnpm">pnpm</option><option value="yarn">yarn</option></select></label>
         </div>
         ${switchRow('impStrip', 'Buang folder pembungkus', !!info.stripRoot, info.root ? `Folder terdeteksi: ${info.root}` : '')}

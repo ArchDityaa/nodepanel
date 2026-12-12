@@ -75,13 +75,17 @@ function createSchedules({ db, manager, backups, audit, getSetting, broadcast })
       if (ownerExpired(app)) {
         status = 'skipped: masa aktif pemilik habis';
       } else switch (row.kind) {
-        case 'restart':
+        case 'restart': {
           manager.append(app.slug, `[daemon] Jadwal "${row.name}" menjalankan restart…`, 'daemon');
-          await manager.restart(app.slug);
+          const r = await manager.restart(app.slug);
+          if (r && r.blocked) status = `blocked: dependensi belum terinstall (${(r.missingDependencies || []).join(', ')})`;
           break;
-        case 'start':
-          await manager.start(app.slug);
+        }
+        case 'start': {
+          const r = await manager.start(app.slug);
+          if (r && r.blocked) status = `blocked: dependensi belum terinstall (${(r.missingDependencies || []).join(', ')})`;
           break;
+        }
         case 'stop':
           await manager.stop(app.slug);
           break;

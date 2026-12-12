@@ -1,4 +1,4 @@
-import { api, state, refreshApps, setActive, navigate, onWS } from '../api.js';
+import { api, state, refreshApps, setActive, navigate, onWS } from '../api.js?v=2';
 import {
   icon,
   esc,
@@ -10,7 +10,7 @@ import {
 } from '../ui.js';
 import { pageHead, statusTag } from './common.js';
 import { openCreateServer } from '../create.js';
-import { openImportServer } from '../import.js';
+import { openImportServer } from '../import.js?v=2';
 
 export async function mount(root) {
   let query = '';

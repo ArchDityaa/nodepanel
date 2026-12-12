@@ -347,6 +347,25 @@ function createArchive({ dataDir, getSetting }) {
     }
   }
 
+  async function readEntryText(file, kind, gzip, name) {
+    if (kind === 'tar') {
+      return (await run('tar', [`-xO${gzip ? 'z' : ''}f`, file, name], { maxBuffer: MiB, timeout: 60000 })).stdout;
+    }
+    if (hasTool('unzip')) {
+      return (await run('unzip', ['-p', file, name], { maxBuffer: MiB, timeout: 60000 })).stdout;
+    }
+    return (await run('7z', ['x', '-so', file, name], { maxBuffer: MiB, timeout: 60000 })).stdout;
+  }
+
+  function waLibraryLabel(name) {
+    const n = String(name || '').toLowerCase();
+    if (n.includes('@whiskeysockets/baileys')) return 'Baileys (@whiskeysockets/baileys)';
+    if (n.includes('baileys')) return 'Baileys (fork/lama)';
+    if (n.includes('whatsapp-web.js')) return 'WhatsApp Web.js (Puppeteer)';
+    if (n.includes('@open-wa/wa-automate')) return 'WA Automate (Open WA)';
+    return null;
+  }
+
   async function readPackage(file, kind, gzip, entries, rootInfo) {
     const names = new Set(entries.map((e) => e.name));
     const candidates = [];
@@ -355,25 +374,131 @@ function createArchive({ dataDir, getSetting }) {
     const hit = candidates.find((c) => names.has(c));
     if (!hit) return null;
     try {
-      let text;
-      if (kind === 'tar') {
-        text = (await run('tar', [`-xO${gzip ? 'z' : ''}f`, file, hit], { maxBuffer: MiB, timeout: 60000 })).stdout;
-      } else if (hasTool('unzip')) {
-        text = (await run('unzip', ['-p', file, hit], { maxBuffer: MiB, timeout: 60000 })).stdout;
-      } else {
-        text = (await run('7z', ['x', '-so', file, hit], { maxBuffer: MiB, timeout: 60000 })).stdout;
-      }
+      const text = await readEntryText(file, kind, gzip, hit);
       const pkg = JSON.parse(text);
+      const deps = pkg.dependencies && typeof pkg.dependencies === 'object' ? pkg.dependencies : {};
+      const devDeps = pkg.devDependencies && typeof pkg.devDependencies === 'object' ? pkg.devDependencies : {};
+      const waDependencies = Object.entries({ ...deps, ...devDeps })
+        .map(([name, spec]) => {
+          const label = waLibraryLabel(name);
+          return label ? { name, spec: String(spec).slice(0, 80), label } : null;
+        })
+        .filter(Boolean)
+        .slice(0, 10);
       return {
         name: typeof pkg.name === 'string' ? pkg.name : '',
         version: typeof pkg.version === 'string' ? pkg.version : '',
         main: typeof pkg.main === 'string' ? pkg.main : '',
         start: pkg.scripts && typeof pkg.scripts.start === 'string' ? pkg.scripts.start : '',
-        dependencies: pkg.dependencies && typeof pkg.dependencies === 'object' ? Object.keys(pkg.dependencies).length : 0,
+        dependencies: Object.keys(deps).length,
+        waDependencies,
+        enginesNode: pkg.engines && typeof pkg.engines.node === 'string' ? pkg.engines.node.slice(0, 80) : '',
       };
     } catch {
       return { invalid: true };
     }
+  }
+
+  function relativeEntryName(name, rootInfo) {
+    let n = entryName(name).replace(/\/+$/, '');
+    if (rootInfo.stripRoot && rootInfo.root && n.startsWith(`${rootInfo.root}/`)) {
+      n = n.slice(rootInfo.root.length + 1);
+    }
+    return n;
+  }
+
+  function isSessionSegment(seg) {
+    return (
+      /^(auth_info(_baileys)?|auth[-_]session|\.wwebjs_auth|wwebjs_auth)$/i.test(seg) ||
+      (/baileys/i.test(seg) && /auth/i.test(seg))
+    );
+  }
+
+  async function scanWhatsAppCode(file, kind, gzip, entries, rootInfo, pkg) {
+    const preferred = ['index.js', 'index.ts', 'main.js', 'main.ts', 'app.js', 'app.ts', 'server.js', 'src/index.js', 'src/main.js', 'src/app.js', 'bot.js'];
+    const mainRel = pkg && pkg.main ? String(pkg.main).replace(/^\.\//, '') : '';
+    const candidates = entries
+      .filter((e) => !e.dir && /\.(js|mjs|cjs|ts)$/i.test(e.name) && Number(e.size || 0) <= 256 * 1024)
+      .map((e) => ({ entry: e, rel: relativeEntryName(e.name, rootInfo) }))
+      .filter((c) => !c.rel.split('/').includes('node_modules'))
+      .sort((a, b) => {
+        const score = (c) => (mainRel && c.rel === mainRel ? -1 : preferred.includes(c.rel) ? preferred.indexOf(c.rel) : 100);
+        return score(a) - score(b) || a.rel.localeCompare(b.rel);
+      });
+    const selected = [];
+    let total = 0;
+    for (const c of candidates) {
+      if (selected.length >= 12 || total + Number(c.entry.size || 0) > 2 * MiB) break;
+      selected.push(c);
+      total += Number(c.entry.size || 0);
+    }
+    const WA_CODE_RE = /makeWASocket|useMultiFileAuthState|@whiskeysockets\/baileys|@adiwajshing\/baileys|(?:from|require\(|import\()\s*['"][^'"]*(?:baileys|whatsapp-web\.js|@open-wa\/wa-automate)/i;
+    const codeHints = [];
+    const authFolders = [];
+    const hardcodedPorts = [];
+    const seenPorts = new Set();
+    for (const c of selected) {
+      let text;
+      try {
+        text = await readEntryText(file, kind, gzip, c.entry.name);
+      } catch {
+        continue;
+      }
+      if (WA_CODE_RE.test(text) && codeHints.length < 5) codeHints.push(c.rel);
+      for (const m of text.matchAll(/useMultiFileAuthState\(\s*['"`]([^'"`]+)['"`]/g)) {
+        const folder = String(m[1] || '').replace(/\/+$/, '');
+        if (folder && !folder.includes('..') && !folder.startsWith('/') && !authFolders.includes(folder)) {
+          authFolders.push(folder);
+        }
+      }
+      const portRes = [/\.listen\(\s*(\d{2,5})\b/g, /\bport\s*[:=]\s*(\d{2,5})\b/g];
+      for (const re of portRes) {
+        for (const m of text.matchAll(re)) {
+          const port = Number(m[1]);
+          const key = `${c.rel}:${port}`;
+          if (port >= 1024 && port <= 65535 && !seenPorts.has(key) && hardcodedPorts.length < 10) {
+            seenPorts.add(key);
+            hardcodedPorts.push({ file: c.rel, port });
+          }
+        }
+      }
+    }
+    hardcodedPorts.sort((a, b) => a.file.localeCompare(b.file) || a.port - b.port);
+    return { codeHints, authFolders: authFolders.slice(0, 10), hardcodedPorts };
+  }
+
+  function detectWhatsApp(entries, rootInfo, pkg, scan) {
+    const sessionMap = new Map();
+    for (const e of entries) {
+      const rel = relativeEntryName(e.name, rootInfo);
+      const segs = rel.split('/').filter(Boolean);
+      const idx = segs.findIndex(isSessionSegment);
+      if (idx < 0) continue;
+      const dir = segs.slice(0, idx + 1).join('/');
+      const cur = sessionMap.get(dir) || { path: dir, files: 0 };
+      if (!e.dir) cur.files += 1;
+      sessionMap.set(dir, cur);
+    }
+    for (const folder of scan.authFolders) {
+      if (!sessionMap.has(folder)) sessionMap.set(folder, { path: folder, files: 0 });
+    }
+    const sessionFolders = [...sessionMap.values()].sort((a, b) => a.path.localeCompare(b.path));
+    const libraries = (pkg && pkg.waDependencies) || [];
+    const detected = libraries.length > 0 || scan.codeHints.length > 0 || sessionFolders.length > 0;
+    const warnings = [];
+    if (sessionFolders.length) warnings.push('session-in-archive');
+    if (scan.hardcodedPorts.length) warnings.push('hardcoded-port');
+    if (libraries.some((l) => String(l.name).toLowerCase().includes('whatsapp-web.js'))) warnings.push('puppeteer-heavy');
+    return {
+      detected,
+      libraries,
+      codeHints: scan.codeHints,
+      sessionFolders,
+      hardcodedPorts: scan.hardcodedPorts,
+      warnings,
+      recommendedNodeMajors: detected ? ['20', '22'] : [],
+      enginesNode: (pkg && pkg.enginesNode) || '',
+    };
   }
 
   async function inspect(file, { filename = '' } = {}) {
@@ -399,6 +524,8 @@ function createArchive({ dataDir, getSetting }) {
 
     const rootInfo = detectRoot(entries);
     const pkg = await readPackage(file, kind, gzip, entries, rootInfo);
+    const waScan = await scanWhatsAppCode(file, kind, gzip, entries, rootInfo, pkg);
+    const whatsapp = detectWhatsApp(entries, rootInfo, pkg, waScan);
     return {
       kind,
       gzip,
@@ -409,6 +536,7 @@ function createArchive({ dataDir, getSetting }) {
       root: rootInfo.root,
       stripRoot: rootInfo.stripRoot,
       package: pkg,
+      whatsapp,
       hasStartScript: !!(pkg && pkg.start),
       mainFile: (pkg && pkg.main) || '',
     };

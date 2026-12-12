@@ -1,4 +1,4 @@
-import { api, state } from '../api.js';
+import { api, state } from '../api.js?v=2';
 import { icon, esc, toast, modal } from '../ui.js';
 import { pageHead } from './common.js';
 import { openCreateServer } from '../create.js';

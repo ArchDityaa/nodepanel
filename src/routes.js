@@ -407,10 +407,20 @@ function createRoutes(ctx) {
       `/api/apps/:slug/${action}`,
       wrap(async (req, res) => {
         apps.requireApp(req.params.slug, req.user);
-        if (action === 'start') await manager.start(req.params.slug);
+        const forceStart = !!(req.body && req.body.force);
+        let result = null;
+        if (action === 'start') result = await manager.start(req.params.slug, { force: forceStart });
         else if (action === 'stop') await manager.stop(req.params.slug);
-        else if (action === 'restart') await manager.restart(req.params.slug);
+        else if (action === 'restart') result = await manager.restart(req.params.slug, { force: forceStart });
         else await manager.stop(req.params.slug, { force: true });
+        if (result && result.blocked) {
+          return res.status(409).json({
+            error: `Dependensi belum terinstall: ${(result.missingDependencies || []).join(', ')}. Install dependensi dulu, atau mulai juga secara paksa.`,
+            code: 'DEPENDENCIES_MISSING',
+            missing: result.missingDependencies || [],
+            status: manager.status(req.params.slug),
+          });
+        }
         res.json({ status: manager.status(req.params.slug) });
       })
     );
@@ -422,6 +432,15 @@ function createRoutes(ctx) {
       apps.requireApp(req.params.slug, req.user);
       res.json({ started: true });
       apps.install(req.params.slug, req.user).catch(() => {});
+    })
+  );
+
+  app.get(
+    '/api/apps/:slug/dependencies',
+    wrap(async (req, res) => {
+      apps.requireApp(req.params.slug, req.user);
+      const status = manager.dependencyStatus(req.params.slug);
+      res.json({ dependencies: status.dependencies, missing: status.missing, installed: status.missing.length === 0 });
     })
   );
 
@@ -586,6 +605,7 @@ function createRoutes(ctx) {
           imported: stats,
           detected: {
             package: pkg,
+            whatsapp: info.whatsapp || null,
             strip_root: stripRoot,
             start_command: startCommand,
             main_file: mainFile,

@@ -1,4 +1,4 @@
-import { api, state, activeApp, navigate, refreshApps, setActive } from '../api.js';
+import { api, state, activeApp, navigate, refreshApps, setActive } from '../api.js?v=2';
 import {
   icon,
   esc,
