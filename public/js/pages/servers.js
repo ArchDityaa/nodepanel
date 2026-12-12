@@ -111,7 +111,7 @@ export async function mount(root) {
                   })
                   .join('')}</tbody>
               </table></div>`
-            : `<div class="empty">${icon('servers', 'width:26px;height:26px')}<h2>${query || filter !== 'all' ? 'Tidak ada server yang cocok' : 'Belum ada server'}</h2><p>${query || filter !== 'all' ? 'Ubah kata kunci atau filter untuk melihat server lain.' : 'Buat server Node.js pertama Anda, atau impor project dari arsip ZIP.'}</p><div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap"><button class="btn" id="btnEmptyImport">${icon('archive')} Import ZIP</button><button class="btn dk" id="btnEmptyNew">${icon('plus')} Buat server</button></div></div>`
+            : `<div class="empty">${icon('servers', 'width:26px;height:26px')}<h2>${query || filter !== 'all' ? 'Tidak ada server yang cocok' : state.user?.role !== 'admin' ? 'Belum ada server untuk akun ini' : 'Belum ada server'}</h2><p>${query || filter !== 'all' ? 'Ubah kata kunci atau filter untuk melihat server lain.' : 'Buat server Node.js pertama Anda, atau impor project dari arsip ZIP.'}</p><div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap"><button class="btn" id="btnEmptyImport">${icon('archive')} Import ZIP</button><button class="btn dk" id="btnEmptyNew">${icon('plus')} Buat server</button></div></div>`
         }
       </section>
       <section class="banner">

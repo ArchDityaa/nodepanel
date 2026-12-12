@@ -22,6 +22,7 @@ const TZ = [
 ];
 
 export async function mount(root) {
+  const isAdmin = state.user?.role === 'admin';
   let settings = { ...(state.settings || {}) };
   let system = null;
   let versions = state.versions || ['18', '20', '22', '24'];
@@ -47,10 +48,10 @@ export async function mount(root) {
         title: 'Pengaturan',
         desc: 'Preferensi panel, keamanan akun, dan pemeliharaan sistem.',
         pill: `<span class="tag">${esc(state.user?.role === 'admin' ? 'Administrator' : 'Operator')}</span>`,
-        actions: `<button class="btn" id="btnReload">${icon('refresh')} Muat ulang</button><button class="btn dk" id="btnSave">${icon('check')} Simpan preferensi</button>`,
+        actions: `<button class="btn" id="btnReload">${icon('refresh')} Muat ulang</button>${isAdmin ? `<button class="btn dk" id="btnSave">${icon('check')} Simpan preferensi</button>` : ''}`,
       })}
       <section class="grid2">
-        <div class="card">
+        <div class="card" id="prefCard">
           <div class="ch"><h2>Preferensi panel</h2>${icon('settings')}</div>
           <label class="fld"><span class="fl">Nama panel</span><input class="in" id="sName" value="${esc(settings.panel_name || 'NodePanel')}" maxlength="40"></label>
           <div class="grid2" style="gap:14px">
@@ -106,7 +107,7 @@ export async function mount(root) {
           </div>
         </div>
       </section>
-      <section class="card">
+      <section class="card" id="runtimeCard">
         <div class="ch"><h2>Runtime Node.js</h2><span class="tiny muted">${installed.length} dari ${versions.length} terpasang</span></div>
         <div class="grid2" style="gap:12px">
           ${versions
@@ -121,7 +122,7 @@ export async function mount(root) {
         </div>
         <p class="tiny muted" style="margin:12px 0 0">Runtime resmi dari nodejs.org, diverifikasi dengan SHA-256, disimpan di folder data panel.</p>
       </section>
-      <section class="card">
+      <section class="card" id="maintCard">
         <div class="ch"><h2>Pemeliharaan</h2><span class="tiny muted">Hati-hati</span></div>
         <div class="grid2" style="gap:16px">
           <div class="row between" style="gap:12px;flex-wrap:wrap">
@@ -134,6 +135,12 @@ export async function mount(root) {
           </div>
         </div>
       </section>`;
+    if (!isAdmin) {
+      // Operator hanya melihat info akunnya; preferensi panel, runtime, dan pemeliharaan khusus admin.
+      root.querySelector('#prefCard')?.remove();
+      root.querySelector('#runtimeCard')?.remove();
+      root.querySelector('#maintCard')?.remove();
+    }
     bind();
   }
 

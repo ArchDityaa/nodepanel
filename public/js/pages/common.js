@@ -1,5 +1,5 @@
-import { state, api, activeApp } from '../api.js?v=2';
-import { icon, esc, emptyState } from '../ui.js';
+import { state, api, activeApp, refreshApps } from '../api.js?v=2';
+import { icon, esc, emptyState, toast } from '../ui.js';
 import { openCreateServer } from '../create.js';
 
 export function pageHead({ title, desc = '', pill = '', actions = '' }) {
@@ -18,9 +18,28 @@ export function noAppState(root, { title = 'Belum ada server', message = 'Buat s
       iconName: 'rocket',
       title: 'Mulai dari satu server',
       message,
-      action: '<button class="btn dk" id="goCreate">' + icon('plus') + ' Buat server</button>',
+      action:
+        '<button class="btn dk" id="goCreate">' +
+        icon('plus') +
+        ' Buat server</button> <button class="btn" id="goRefresh">' +
+        icon('refresh') +
+        ' Muat ulang daftar server</button>',
     })}</section>`;
   root.querySelector('#goCreate')?.addEventListener('click', () => openCreateServer());
+  root.querySelector('#goRefresh')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const original = btn.innerHTML;
+    btn.textContent = 'Memuat…';
+    await refreshApps().catch(() => {});
+    if (activeApp()) {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    } else {
+      btn.disabled = false;
+      btn.innerHTML = original;
+      toast('Masih belum ada server untuk akun ini.', 'err');
+    }
+  });
   return true;
 }
 
@@ -34,7 +53,13 @@ export function appBadge() {
 }
 
 export async function currentApp(root) {
-  const app = activeApp();
+  let app = activeApp();
+  if (!app) {
+    // Daftar di memori bisa basi (tab lama/sebelum server dibuat di tab lain);
+    // muat ulang sekali sebelum menyimpulkan akun ini tidak punya server.
+    await refreshApps().catch(() => {});
+    app = activeApp();
+  }
   if (!app) {
     noAppState(root);
     return null;

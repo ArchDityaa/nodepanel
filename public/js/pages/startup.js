@@ -7,11 +7,11 @@ import {
   confirmDialog,
   formModal,
 } from '../ui.js';
-import { pageHead, noAppState, appPill, statusTag } from './common.js';
+import { pageHead, noAppState, appPill, statusTag, currentApp } from './common.js?v=2';
 
 export async function mount(root) {
-  const initial = activeApp();
-  if (!initial) return noAppState(root);
+  const initial = await currentApp(root);
+  if (!initial) return null;
   let app = initial;
   let system = null;
 

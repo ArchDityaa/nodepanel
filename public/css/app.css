@@ -914,3 +914,11 @@ body.log-full-open { overflow: hidden; }
   .term.log-full { inset: 0; border-radius: 0; }
 }
 
+/* ===== Beranda ===== */
+.beranda-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.beranda-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.beranda-actions .btn { flex: 1 1 auto; min-height: 44px; }
+@media (max-width: 560px) {
+  .beranda-apps { grid-template-columns: 1fr; }
+}
+

@@ -89,6 +89,12 @@ function logLine(entry) {
 export async function mount(root, { refreshChrome } = {}) {
   let app = activeApp();
   if (!app) {
+    // Daftar aplikasi bisa belum terisi pada navigasi tertentu; muat ulang sekali
+    // sebelum menyimpulkan pengguna memang belum punya server.
+    await refreshApps().catch(() => {});
+    app = activeApp();
+  }
+  if (!app) {
     await renderOnboarding(root);
     return null;
   }
@@ -120,6 +126,7 @@ export async function mount(root, { refreshChrome } = {}) {
   let logWrap = !window.matchMedia('(max-width: 860px)').matches;
   let logFont = window.matchMedia('(max-width: 560px)').matches ? 12 : 13;
   let logFocus = false;
+  let depMissing = [];
 
   function netValues() {
     const host = data.stats?.host || {};
@@ -355,6 +362,16 @@ export async function mount(root, { refreshChrome } = {}) {
     refreshLogMeta();
   }
 
+  async function refreshDepStatus() {
+    try {
+      const st = await api(`/api/apps/${current.slug}/dependencies`);
+      depMissing = st.missing || [];
+    } catch {
+      depMissing = [];
+    }
+    updateHeader();
+  }
+
   function applyLogPrefs() {
     const box = root.querySelector('#logBox');
     if (box) {
@@ -573,6 +590,14 @@ export async function mount(root, { refreshChrome } = {}) {
     if (cabDot) cabDot.classList.toggle('off', !running);
     const cabMeta = root.querySelector('#cabMeta');
     if (cabMeta) cabMeta.textContent = `${stLabel} · CPU ${fmtCpu(currentStats.cpu)} · ${fmtMem((Number(currentStats.mem) || 0) / 1048576)}`;
+    const startLabel = depMissing.length ? `Start (perlu ${depMissing.length} dep.)` : 'Start';
+    const bs = root.querySelector('#btnStart');
+    if (bs) {
+      bs.textContent = startLabel;
+      bs.title = depMissing.length ? `Dependensi belum terinstall: ${depMissing.join(', ')}` : '';
+    }
+    const cabStart = root.querySelector('#cabStart');
+    if (cabStart) cabStart.textContent = depMissing.length ? 'Perlu install' : 'Start';
     updateUptime();
   }
 
@@ -607,6 +632,7 @@ export async function mount(root, { refreshChrome } = {}) {
     }
     if (nearBottom) box.scrollTop = box.scrollHeight;
     refreshLogMeta();
+    if (lines.some((l) => /\[npm\] Selesai dengan kode/.test(String(l?.text ?? l ?? '')))) refreshDepStatus();
   }
 
   function appendLogs(lines) {
@@ -962,6 +988,7 @@ export async function mount(root, { refreshChrome } = {}) {
   }
 
   render();
+  refreshDepStatus();
 
   const offWS = onWS((msg) => {
     if (msg.type === 'log' && msg.slug === current.slug) {
@@ -1045,20 +1072,21 @@ async function renderOnboarding(root) {
       </button>`
     )
     .join('');
+  const isOperator = state.user?.role !== 'admin';
   root.innerHTML = `
     <section class="pagehead">
       <div>
-        <div class="t"><h1>Mulai dengan server pertama</h1><span class="st"><i></i>Siap</span></div>
-        <p>Panel hosting Node.js dengan proses nyata, konsol langsung, dan akses publik lewat Cloudflare.</p>
+        <div class="t"><h1>${isOperator ? 'Belum ada server untuk akun ini' : 'Mulai dengan server pertama'}</h1><span class="st"><i></i>Siap</span></div>
+        <p>${isOperator ? 'Akun ini belum memiliki server. Server milik akun lain tidak ditampilkan di sini.' : 'Panel hosting Node.js dengan proses nyata, konsol langsung, dan akses publik lewat Cloudflare.'}</p>
       </div>
       <div class="pw"><button class="btn dk" id="onbCreate">${icon('plus')} Buat server</button></div>
     </section>
     <section class="hero">
       <div class="hero-main">
         <span class="tag on" style="align-self:flex-start;background:#F8F3D9;color:#504B38;border-color:#F8F3D9">Node.js ${esc(versions[0] || '20')}+</span>
-        <h2>Jalankan Node.js di mesin ini, kelola dari satu panel.</h2>
+        <h2>${isOperator ? 'Buat server pertama Anda dan jalankan bot Anda dari sini.' : 'Jalankan Node.js di mesin ini, kelola dari satu panel.'}</h2>
         <p>Setiap server berjalan sebagai proses nyata dengan port sendiri, log real-time, backup, jadwal, dan file manager — tanpa VPS tambahan.</p>
-        <button class="btn dk" id="onbCreate2">Buat server pertama ${icon('send')}</button>
+        <button class="btn dk" id="onbCreate2">${isOperator ? 'Buat server Anda' : 'Buat server pertama'} ${icon('send')}</button>
       </div>
       <div class="card" style="margin:0">
         <div class="ch"><h2>Template siap pakai</h2><span class="tiny muted">${templates.length} template</span></div>

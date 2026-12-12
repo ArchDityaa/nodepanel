@@ -171,9 +171,9 @@ export function navigate(path) {
 }
 
 export function parseRoute() {
-  const raw = location.hash.replace(/^#\/?/, '') || 'konsol';
+  const raw = location.hash.replace(/^#\/?/, '') || 'beranda';
   const [page, ...rest] = raw.split('/');
-  return { page: page || 'konsol', rest };
+  return { page: page || 'beranda', rest };
 }
 
 export function download(url) {

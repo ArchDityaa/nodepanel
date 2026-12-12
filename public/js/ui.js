@@ -51,6 +51,7 @@ export const ICONS = {
   link: '<path d="M10 13a5 5 0 007 0l2-2a5 5 0 00-7-7l-1 1M14 11a5 5 0 00-7 0l-2 2a5 5 0 007 7l1-1"/>',
   warning: '<path d="M12 3l10 18H2z"/><path d="M12 9v5M12 17h.01"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  home: '<path d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z"/>',
   dots: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
   rocket: '<path d="M14 3c4 1 7 4 7 7-2 5-7 9-12 11l-3-3C8 13 9 5 14 3z"/><circle cx="14.5" cy="9.5" r="1.8"/><path d="M6 18l-3 3M3 15l3 3"/>',

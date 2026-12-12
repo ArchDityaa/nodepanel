@@ -1,10 +1,10 @@
 import { api, state, activeApp } from '../api.js?v=2';
 import { icon, esc, fmtBytes, fmtDate, toast, promptDialog, confirmDialog } from '../ui.js';
-import { pageHead, noAppState, appPill } from './common.js';
+import { pageHead, noAppState, appPill, currentApp } from './common.js?v=2';
 
 export async function mount(root) {
-  const app = activeApp();
-  if (!app) return noAppState(root);
+  const app = await currentApp(root);
+  if (!app) return null;
 
   let databases = [];
   let selected = '';

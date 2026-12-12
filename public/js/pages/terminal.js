@@ -1,4 +1,4 @@
-import { state, api, activeApp, navigate } from '../api.js?v=2';
+import { state, api, activeApp, navigate, refreshApps } from '../api.js?v=2';
 import { icon, esc, toast, confirmDialog, copyText } from '../ui.js';
 import { openCreateServer } from '../create.js';
 
@@ -20,7 +20,11 @@ function setCrumb(scope, app) {
 }
 
 export async function mount(root, { refreshChrome } = {}) {
-  const app = activeApp();
+  let app = activeApp();
+  if (!app) {
+    await refreshApps().catch(() => {});
+    app = activeApp();
+  }
   const isAdmin = state.user?.role === 'admin';
   let info = { available: false, engine: null, shell: '', scopes: { app: true, host: false } };
   try {

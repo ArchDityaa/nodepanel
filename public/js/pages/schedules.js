@@ -7,7 +7,7 @@ import {
   confirmDialog,
   formModal,
 } from '../ui.js';
-import { pageHead, noAppState, appPill, cronHuman } from './common.js';
+import { pageHead, noAppState, appPill, cronHuman, currentApp } from './common.js?v=2';
 
 const KIND_ICON = {
   restart: 'refresh',
@@ -19,8 +19,8 @@ const KIND_ICON = {
 };
 
 export async function mount(root) {
-  const app = activeApp();
-  if (!app) return noAppState(root);
+  const app = await currentApp(root);
+  if (!app) return null;
   const kinds = state.kinds && Object.keys(state.kinds).length ? state.kinds : {
     restart: 'Restart aplikasi',
     start: 'Mulai aplikasi',

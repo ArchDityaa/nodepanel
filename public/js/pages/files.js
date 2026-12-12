@@ -9,14 +9,14 @@ import {
   confirmDialog,
   promptDialog,
 } from '../ui.js';
-import { pageHead, noAppState, appPill, joinPath, parentPath } from './common.js';
+import { pageHead, noAppState, appPill, joinPath, parentPath, currentApp } from './common.js?v=2';
 import { openImportIntoApp, openExtractArchive } from '../import.js?v=2';
 
 const ARCHIVE_RE = /\.(zip|tar\.gz|tgz|tar)$/i;
 
 export async function mount(root) {
-  const app = activeApp();
-  if (!app) return noAppState(root);
+  const app = await currentApp(root);
+  if (!app) return null;
 
   let dir = state.pendingDir || '';
   let pendingFile = state.pendingFile || '';

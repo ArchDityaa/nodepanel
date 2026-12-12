@@ -21,10 +21,12 @@ const APP_PAGES = new Set([
   'backup',
   'jaringan',
   'startup',
-  'pengguna',
 ]);
 
+const ADMIN_ONLY_PAGES = new Set(['pengguna', 'node', 'admin']);
+
 const PAGE_LABEL = {
+  beranda: 'Beranda',
   konsol: 'Konsol',
   terminal: 'Terminal',
   file: 'File',
@@ -43,43 +45,63 @@ const PAGE_LABEL = {
 
 const NAV = [
   {
-    group: 'Server',
+    group: 'Server Saya',
+    items: [
+      ['beranda', 'Beranda', 'home'],
+      ['server', 'Semua Server', 'servers'],
+    ],
+  },
+  {
+    group: 'Kelola Server',
     items: [
       ['konsol', 'Konsol', 'terminal'],
       ['terminal', 'Terminal', 'code'],
       ['file', 'File', 'folder'],
       ['database', 'Database', 'database'],
       ['jadwal', 'Jadwal', 'clock'],
-      ['pengguna', 'Pengguna', 'users'],
       ['backup', 'Backup', 'backup'],
       ['jaringan', 'Jaringan', 'network'],
-      ['startup', 'Startup', 'play'],
-      ['pengaturan', 'Pengaturan', 'settings'],
     ],
   },
   {
-    group: 'Administrasi',
+    group: 'Pengaturan Server',
     items: [
-      ['server', 'Semua Server', 'servers'],
+      ['startup', 'Startup', 'play'],
+    ],
+  },
+  {
+    group: 'Panel',
+    items: [
+      ['pengguna', 'Pengguna', 'users'],
       ['node', 'Node', 'hexagon'],
       ['template', 'Template (Egg)', 'layers'],
       ['admin', 'Admin', 'shield'],
+      ['pengaturan', 'Pengaturan', 'settings'],
     ],
   },
 ];
 
+function visibleNavGroups() {
+  const isAdmin = state.user?.role === 'admin';
+  return NAV.map((group) => ({
+    ...group,
+    items: group.items.filter(([key]) => isAdmin || !ADMIN_ONLY_PAGES.has(key)),
+  })).filter((group) => group.items.length);
+}
+
 const PAGE_MODULES = {
-  konsol: () => import('./pages/console.js?v=4'),
-  terminal: () => import('./pages/terminal.js'),
-  file: () => import('./pages/files.js?v=2'),
-  database: () => import('./pages/database.js'),
-  jadwal: () => import('./pages/schedules.js'),
+  beranda: () => import('./pages/beranda.js'),
+  konsol: () => import('./pages/console.js?v=5'),
+  terminal: () => import('./pages/terminal.js?v=2'),
+  file: () => import('./pages/files.js?v=3'),
+  database: () => import('./pages/database.js?v=2'),
+  jadwal: () => import('./pages/schedules.js?v=2'),
   pengguna: () => import('./pages/users.js'),
-  backup: () => import('./pages/backups.js'),
+  backup: () => import('./pages/backups.js?v=2'),
   jaringan: () => import('./pages/network.js'),
-  startup: () => import('./pages/startup.js'),
+  startup: () => import('./pages/startup.js?v=2'),
   pengaturan: () => import('./pages/settings.js'),
-  server: () => import('./pages/servers.js?v=2'),
+  server: () => import('./pages/servers.js?v=3'),
   node: () => import('./pages/nodes.js'),
   template: () => import('./pages/templates.js'),
   admin: () => import('./pages/admin.js'),
@@ -109,14 +131,14 @@ function sidebarHtml() {
   const me = state.user || { name: 'Administrator', role: 'admin' };
   return `
   <aside class="side">
-    <a class="brand" href="#/konsol">${icon('brand', 'width:28px;height:28px')}${esc(state.settings.panel_name || 'NodePanel')}</a>
+    <a class="brand" href="#/beranda">${icon('brand', 'width:28px;height:28px')}${esc(state.settings.panel_name || 'NodePanel')}</a>
     <button class="srv" id="srvSwitch" aria-haspopup="menu">
       <span>Server aktif</span>
-      <b>${esc(app ? app.name : 'Belum ada server')}</b>
+      <b>${esc(app ? app.name : me.role !== 'admin' ? 'Belum ada server Anda' : 'Belum ada server')}</b>
       <span>${app ? `Node.js ${esc(app.runtime_version)} · ${esc(app.node?.name || node?.name || 'sg-01')}` : 'Buat server untuk mulai'}</span>
     </button>
     <nav class="nav" id="sideNav" aria-label="Navigasi utama">
-      ${NAV.map(
+      ${visibleNavGroups().map(
         (group) => `
         <span class="grp">${group.group}</span>
         ${group.items
@@ -214,8 +236,8 @@ function syncFullscreenButton() {
 
 function renderShell() {
   const bottomItems = [
+    ['beranda', 'Beranda', 'home'],
     ['konsol', 'Konsol', 'terminal'],
-    ['server', 'Server', 'servers'],
     ['file', 'File', 'folder'],
     ['terminal', 'Terminal', 'code'],
   ];
@@ -297,7 +319,7 @@ function setCrumb() {
   if (!el) return;
   const app = activeApp();
   if (APP_PAGES.has(currentPage) && app) {
-    el.innerHTML = `Server / ${esc(app.name)} / <b>${esc(PAGE_LABEL[currentPage])}</b>`;
+    el.innerHTML = `Semua Server / ${esc(app.name)} / <b>${esc(PAGE_LABEL[currentPage])}</b>`;
   } else {
     el.innerHTML = `Panel / <b>${esc(PAGE_LABEL[currentPage] || 'Konsol')}</b>`;
   }
@@ -308,7 +330,7 @@ function setCrumb() {
     else a.removeAttribute('aria-current');
   });
   // Pill "Lainnya" ikut aktif bila halaman saat ini bukan salah satu tujuan utama bawah.
-  const primary = ['konsol', 'server', 'file', 'terminal'];
+  const primary = ['beranda', 'konsol', 'file', 'terminal'];
   document.getElementById('mNavMore')?.classList.toggle('on', !primary.includes(currentPage));
 }
 
@@ -318,7 +340,7 @@ function updateSidebar() {
   if (!srv) return;
   const b = srv.querySelector('b');
   const span = srv.querySelectorAll('span')[1];
-  if (b) b.textContent = app ? app.name : 'Belum ada server';
+  if (b) b.textContent = app ? app.name : state.user?.role !== 'admin' ? 'Belum ada server Anda' : 'Belum ada server';
   if (span) span.textContent = app
     ? `Node.js ${app.runtime_version} · ${app.node?.name || 'sg-01'}`
     : 'Buat server untuk mulai';
@@ -326,7 +348,12 @@ function updateSidebar() {
 
 async function route() {
   const { page } = parseRoute();
-  currentPage = PAGE_LABEL[page] ? page : 'konsol';
+  currentPage = PAGE_LABEL[page] ? page : 'beranda';
+  if (ADMIN_ONLY_PAGES.has(currentPage) && state.user?.role !== 'admin') {
+    toast('Halaman khusus administrator.', 'err');
+    location.hash = '#/beranda';
+    return;
+  }
   const view = document.getElementById('view');
   if (!view) return;
   setCrumb();
@@ -362,7 +389,7 @@ function refreshChrome() {
   if (side) {
     const navHtml = side.querySelector('.nav');
     if (navHtml) {
-      navHtml.innerHTML = NAV.map(
+      navHtml.innerHTML = visibleNavGroups().map(
         (group) => `
         <span class="grp">${group.group}</span>
         ${group.items
