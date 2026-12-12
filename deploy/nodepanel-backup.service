@@ -1,0 +1,11 @@
+[Unit]
+Description=NodePanel - backup data panel
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=__PROJECT__
+ExecStart=__PROJECT__/scripts/backup.sh
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=nodepanel-backup

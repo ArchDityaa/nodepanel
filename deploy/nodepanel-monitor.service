@@ -1,0 +1,12 @@
+[Unit]
+Description=NodePanel - monitoring kesehatan & disk
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=__PROJECT__
+EnvironmentFile=-%h/.config/nodepanel/env
+ExecStart=__PROJECT__/scripts/monitor.sh
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=nodepanel-monitor

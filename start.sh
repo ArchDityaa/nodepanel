@@ -52,7 +52,7 @@ fi
 # --- Macro: jalankan panel ---
 say "Menjalankan NodePanel di port ${PANEL_PORT}"
 printf "  Data   : %s\n" "$DATA_DIR"
-printf "  Login  : admin / admin  (ganti kata sandi setelah masuk)\n"
+printf "  Login  : akun admin terdaftar di panel\n"
 printf "  Buka   : http://localhost:%s\n\n" "$PANEL_PORT"
 
 exec node server.js

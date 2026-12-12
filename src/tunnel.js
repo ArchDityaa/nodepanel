@@ -8,6 +8,32 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
   const binDir = ensureDir(path.join(dataDir, 'bin'));
   const binFile = path.join(binDir, 'cloudflared');
   const logFile = path.join(dataDir, 'cloudflared.log');
+  // Mode tunnel: 'quick' (default, URL berganti tiap restart),
+  // 'token' (remote-managed, andal: TUNNEL_TOKEN + PUBLIC_URL),
+  // 'named' (config lokal: TUNNEL_NAME / TUNNEL_CONFIG + PUBLIC_URL).
+  const mode = String(process.env.TUNNEL_MODE || 'quick').toLowerCase();
+  const publicUrl = String(process.env.PUBLIC_URL || getSetting('tunnel_public_url', '') || '').replace(/\/+$/, '');
+  const modeLabel = mode === 'token' ? 'Named Tunnel (token)' : mode === 'named' ? 'Named Tunnel' : 'Quick Tunnel';
+
+  function spawnArgs() {
+    if (mode === 'token') return ['tunnel', '--no-autoupdate', 'run', '--token', process.env.TUNNEL_TOKEN || ''];
+    if (mode === 'named') {
+      const args = ['tunnel', '--no-autoupdate'];
+      const cfg = process.env.TUNNEL_CONFIG || path.join(process.env.HOME || '', '.cloudflared', 'config.yml');
+      if (cfg) args.push('--config', cfg);
+      args.push('run');
+      if (process.env.TUNNEL_NAME) args.push(process.env.TUNNEL_NAME);
+      return args;
+    }
+    return ['tunnel', '--url', `http://127.0.0.1:${port}`, '--no-autoupdate'];
+  }
+
+  function configError() {
+    if (mode === 'token' && !process.env.TUNNEL_TOKEN) return 'TUNNEL_MODE=token tetapi TUNNEL_TOKEN belum diisi (file env systemd).';
+    if (mode === 'named' && !publicUrl) return 'TUNNEL_MODE=named butuh PUBLIC_URL (hostname tunnel) di file env.';
+    if (mode === 'token' && !publicUrl) return 'TUNNEL_MODE=token butuh PUBLIC_URL (hostname tunnel) di file env.';
+    return '';
+  }
   let child = null;
   let retryTimer = null;
   let intentional = false;
@@ -26,6 +52,7 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
       pid: state.pid,
       startedAt: state.startedAt,
       auto: !!getSetting('tunnel_auto', true),
+      mode,
     };
   }
 
@@ -65,6 +92,11 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
       clearTimeout(retryTimer);
       retryTimer = null;
     }
+    const cfgErr = configError();
+    if (cfgErr) {
+      update({ status: 'error', error: cfgErr });
+      return publicState();
+    }
     intentional = false;
     update({ status: 'starting', error: '', url: '' });
     let bin;
@@ -75,7 +107,7 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
       return publicState();
     }
     update({ status: 'starting' });
-    child = spawn(bin, ['tunnel', '--url', `http://127.0.0.1:${port}`, '--no-autoupdate'], {
+    child = spawn(bin, spawnArgs(), {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     update({ pid: child.pid, startedAt: Date.now(), status: 'starting' });
@@ -88,6 +120,12 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
         update({ url: match[0], status: 'running', error: '' });
         setSetting('tunnel_url', match[0]);
         audit.log({ action: 'tunnel.connect', detail: match[0] });
+      } else if (mode !== 'quick' && publicUrl && /Registered tunnel connection|Connection .* registered/i.test(text)) {
+        if (state.url !== publicUrl || state.status !== 'running') {
+          update({ url: publicUrl, status: 'running', error: '' });
+          setSetting('tunnel_url', publicUrl);
+          audit.log({ action: 'tunnel.connect', detail: publicUrl });
+        }
       }
     };
     child.stdout.on('data', handle);
@@ -111,7 +149,7 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
       retryTimer = setTimeout(() => start(), 5000);
       retryTimer.unref?.();
     });
-    if (manual) audit.log({ action: 'tunnel.start', detail: 'Quick Tunnel' });
+    if (manual) audit.log({ action: 'tunnel.start', detail: modeLabel });
     return publicState();
   }
 
@@ -134,7 +172,7 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
       }, 4000).unref?.();
     }
     update({ status: 'stopped', url: '', pid: null, error: '' });
-    if (manual) audit.log({ action: 'tunnel.stop', detail: 'Quick Tunnel' });
+    if (manual) audit.log({ action: 'tunnel.stop', detail: modeLabel });
     return publicState();
   }
 

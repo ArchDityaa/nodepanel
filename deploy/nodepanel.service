@@ -1,0 +1,26 @@
+[Unit]
+Description=NodePanel - panel hosting Node.js (multi-penyewa)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__PROJECT__
+Environment=NODE_ENV=production
+Environment=PANEL_PORT=7000
+Environment=PATH=__NODE_DIR__:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/nodepanel/env
+ExecStart=__NODE__ server.js
+Restart=on-failure
+RestartSec=5
+StartLimitIntervalSec=60
+StartLimitBurst=5
+# Bot yang dijalankan panel adalah proses anak; hentikan bersama panel.
+KillMode=control-group
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=nodepanel
+
+[Install]
+WantedBy=default.target

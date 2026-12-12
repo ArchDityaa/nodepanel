@@ -1,0 +1,100 @@
+# Operasional P0 — autostart, tunnel tetap, backup, monitoring
+
+Urutan implementasi untuk membawa NodePanel dari "jalan manual" menjadi
+layanan yang layak dijual skala kecil. Semua unit memakai **systemd user**
+(`--user`) agar tidak butuh root; dengan `loginctl enable-linger` aktif,
+service ikut menyala saat boot walau tidak ada yang login.
+
+## 1. Pasang service
+
+```bash
+cd /home/adityaxy/project
+./deploy/install-p0.sh            # pasang + enable, panel TIDAK langsung jalan
+./deploy/install-p0.sh --start    # pasang + enable + langsung nyalakan
+```
+
+Kendali sehari-hari:
+
+```bash
+systemctl --user status nodepanel        # status panel
+systemctl --user start|stop|restart nodepanel
+journalctl --user -u nodepanel -f        # log panel
+systemctl --user list-timers 'nodepanel-*'
+```
+
+Copot: `./deploy/uninstall-p0.sh` (data & backup tidak ikut terhapus).
+
+File unit ter-render ke `~/.config/systemd/user/` dari template di
+`deploy/` (placeholder `__PROJECT__`, `__NODE__` diganti saat pemasangan).
+
+## 2. Tunnel tetap (domain sendiri) — butuh akun/domain Anda
+
+Quick Tunnel (`*.trycloudflare.com`) berganti alamat setiap restart; untuk
+pelanggan perlu **named tunnel** dengan domain Anda sendiri. Panel kini
+mendukung tiga mode lewat env di `~/.config/nodepanel/env` (dibuatkan
+installer, izin 600):
+
+| Mode | Env | Catatan |
+|---|---|---|
+| `quick` (default) | — | Tanpa konfigurasi, URL berganti-ganti |
+| `token` | `TUNNEL_MODE=token`, `TUNNEL_TOKEN=…`, `PUBLIC_URL=https://panel.domainanda.com` | Paling mudah: buat tunnel di dashboard Cloudflare Zero Trust → Networks → Tunnels → buat tunnel → salin token; tambah Public Hostname `panel.domainanda.com` → `http://127.0.0.1:7000` |
+| `named` | `TUNNEL_MODE=named`, `PUBLIC_URL=…`, opsional `TUNNEL_NAME`/`TUNNEL_CONFIG` | Config lokal, contoh di `deploy/cloudflared-config.example.yml`; butuh `cloudflared tunnel login` (interaktif browser) |
+
+Setelah mengisi env: `systemctl --user restart nodepanel`, lalu alamat
+tetap muncul di panel (status tunnel) menggantikan URL acak. Verifikasi dari
+luar mesin: `curl https://panel.domainanda.com/api/health`.
+
+> Syarat yang hanya Anda yang bisa lakukan: akun Cloudflare + domain yang
+> DNS-nya di Cloudflare. Tanpa itu, tetap pakai Quick Tunnel untuk beta
+> manual (bagikan URL terbaru dari panel setiap kali restart).
+
+## 3. Backup terjadwal
+
+- Timer `nodepanel-backup.timer`: **setiap hari 03:30** (`Persistent=true`,
+  terlewat saat mesin mati akan dikejar saat menyala lagi).
+- Isi: `scripts/backup.sh` — database konsisten via SQLite backup API +
+  folder aplikasi (dikecualikan yang bisa dibuat ulang: `runtimes/`, `tmp/`,
+  `bin/`, log).
+- Tujuan: `~/.local/share/nodepanel/backups/nodepanel-<timestamp>.tar.gz`
+  (+ `.sha256`), disimpan **7 terakhir**. Jalankan manual kapan pun:
+  `./scripts/backup.sh`.
+- Uji restore **sebelum** dibutuhkan: lihat §4.
+
+## 4. Restore
+
+```bash
+systemctl --user stop nodepanel          # wajib mati saat restore
+./scripts/restore.sh ~/.local/share/nodepanel/backups/nodepanel-YYYYMMDD-HHMMSS.tar.gz
+systemctl --user start nodepanel
+```
+
+Skrip menolak jalan bila panel masih hidup, memeriksa checksum & integritas
+SQLite (`PRAGMA integrity_check`), dan **menyimpan data lama** ke
+`data.pre-restore-<timestamp>` untuk rollback. `runtimes/` yang terpasang
+dibiarkan apa adanya.
+
+## 5. Monitoring
+
+- Timer `nodepanel-monitor.timer` tiap **5 menit** menjalankan
+  `scripts/monitor.sh`: cek `/api/health` (gagal 2× → restart service
+  sekali), pemakaian disk (peringatan ≥85%, kritis ≥92%), umur backup
+  terakhir (>48 jam → alert). Log: `~/.local/state/nodepanel/monitor.log`.
+- Alert opsional ke webhook Anda: isi `MONITOR_WEBHOOK_URL` di
+  `~/.config/nodepanel/env` (POST JSON `{"text": …, "time": …}`) — cocok
+  untuk Discord/Telegram bridge/n8n.
+- Uji tanpa restart: `MONITOR_NO_RESTART=1 ./scripts/monitor.sh`.
+
+## 6. Daftar periksa setelah langkah ini
+
+- [ ] Domain Cloudflare + named tunnel aktif (§2)
+- [ ] Backup pertama terbuat & satu kali **uji restore ke folder sementara**
+- [ ] Monitor timer aktif; coba matikan panel lalu pastikan monitor menyalakannya lagi
+- [ ] Salin folder backups ke lokasi kedua (disk eksternal/cloud) — satu disk sama bukan backup penuh
+- [ ] Kata sandi admin kuat & tidak dipakai ulang
+
+## Batas yang DISENGAJA masih terbuka (P1, bukan P0)
+
+Isolasi OS per pembeli dan penegakan CPU/RAM belum ada. P0 membuat panel
+**berjalan andal**, bukan membuatnya aman untuk penyewa anonim: tetap
+pasarkan sebagai beta berbayar terbatas dengan syarat tertulis (larangan
+bot berat/mining, batas 1–3 bot per akun) sampai P1 selesai.

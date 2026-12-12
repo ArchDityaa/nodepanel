@@ -1,0 +1,11 @@
+[Unit]
+Description=NodePanel - jadwal monitoring tiap 5 menit
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+Unit=nodepanel-monitor.service
+
+[Install]
+WantedBy=timers.target

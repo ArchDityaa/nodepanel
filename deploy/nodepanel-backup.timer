@@ -1,0 +1,10 @@
+[Unit]
+Description=NodePanel - jadwal backup harian
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+Unit=nodepanel-backup.service
+
+[Install]
+WantedBy=timers.target

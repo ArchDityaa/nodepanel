@@ -1,0 +1,13 @@
+# Contoh config named tunnel lokal (mode TUNNEL_MODE=named).
+# Salin ke ~/.cloudflared/config.yml lalu sesuaikan:
+#   ~/.local/bin/cloudflared tunnel login
+#   ~/.local/bin/cloudflared tunnel create nodepanel
+#   ~/.local/bin/cloudflared tunnel route dns nodepanel panel.example.com
+# Isi tunnel_id & credentials_file dari output perintah create di atas.
+tunnel: <TUNNEL_ID_DARI_CLOUDFLARED_TUNNEL_CREATE>
+credentials-file: /home/<USER>/.cloudflared/<TUNNEL_ID>.json
+
+ingress:
+  - hostname: panel.example.com
+    service: http://127.0.0.1:7000
+  - service: http_status:404
