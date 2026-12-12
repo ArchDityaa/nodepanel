@@ -983,4 +983,25 @@ body.log-full-open { overflow: hidden; }
   body.side-rail .side-toggle { align-self: center; }
   body.side-rail .side-toggle .i { transform: rotate(-90deg); }
 }
+@media (min-width: 861px) {
+  .card { box-shadow: var(--shadow-card); }
+  .pop { box-shadow: var(--shadow-pop); }
+  .modal { box-shadow: var(--shadow-modal); }
+  h1, .pagehead h1 { font-size: clamp(26px, 2.2vw, 34px); letter-spacing: -.01em; }
+  .pagehead p, .head p { max-width: 640px; }
+  .ch h2 { font-size: 17px; }
+  .v { font-size: clamp(26px, 2vw, 32px); }
+  .table-wrap { max-height: 62vh; overflow: auto; border-radius: var(--r-md); }
+  .tbl thead th {
+    position: sticky; top: 0; z-index: 1;
+    background: var(--c2);
+  }
+  .tbl tbody tr:nth-child(even) td { background: rgba(248,243,217,.35); }
+}
+@media (min-width: 861px) and (hover: hover) {
+  .card:hover { border-color: rgba(80,75,56,.45); }
+  .tbl tbody tr:hover td { background: rgba(248,243,217,.8); }
+  .beranda-app { transition: transform .18s ease, border-color .18s ease; }
+  .beranda-app:hover { transform: translateY(-2px); }
+}
 
