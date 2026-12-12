@@ -150,6 +150,11 @@ Antarmuka SPA dibangun menggunakan vanilla JavaScript & CSS yang mengikuti mocku
 - **Sesi, CSRF & RBAC:** Cookie `np_session` (`HttpOnly`, `SameSite=Lax`, `Secure` otomatis di balik HTTPS/`X-Forwarded-Proto`, masa berlaku 7 hari), validasi `x-csrf-token` pada seluruh mutasi API, pembatasan role (`admin` vs `operator`), dan rate limiter login (**10 percobaan / 10 menit / IP**).
 - **Audit Trail (`src/audit.js`):** Mencatat login, perubahan aplikasi, eksekusi backup, jadwal, koneksi tunnel, hingga tindakan administratif ke database dengan siaran langsung ke UI.
 
+### 6. Tampilan Desktop
+- **Layout profesional ≥861px (`public/css/app.css` blok desktop):** Lebar konten terkurung **1440px** (`--content-max`) dan terpusat, topbar lengket blur, kartu berelevasi shadow token, header tabel lengket di dalam card, tipografi fluid `clamp()`, scrollbar tipis, outline fokus halus, dan dukungan `prefers-reduced-motion`. Tampilan mobile (≤860px) tidak berubah.
+- **Sidebar dapat diciutkan:** Tombol chevron di sidebar mengaktifkan mode ikon rail 72px (`localStorage np:side`, tooltip per item) untuk memberi ruang konsol/tabel.
+- **Pintasan keyboard:** `Ctrl/⌘+K` memfokuskan pencarian global; judul tab browser berubah per halaman (`<Halaman> · <Panel>`). Konsol log 360px dengan kolom info lengket, terminal mengisi sisa viewport.
+
 <p align="center"><img src="docs/assets/divider.svg" alt="" width="100%"></p>
 
 ## Arsitektur Sistem
