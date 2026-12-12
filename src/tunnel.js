@@ -10,10 +10,16 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
   const logFile = path.join(dataDir, 'cloudflared.log');
   // Mode tunnel: 'quick' (default, URL berganti tiap restart),
   // 'token' (remote-managed, andal: TUNNEL_TOKEN + PUBLIC_URL),
-  // 'named' (config lokal: TUNNEL_NAME / TUNNEL_CONFIG + PUBLIC_URL).
+  // 'named' (config lokal: TUNNEL_NAME / TUNNEL_CONFIG + PUBLIC_URL),
+  // 'tailscale' (Tailscale Funnel: URL tetap *.ts.net, tanpa domain; butuh `tailscale up`).
   const mode = String(process.env.TUNNEL_MODE || 'quick').toLowerCase();
   const publicUrl = String(process.env.PUBLIC_URL || getSetting('tunnel_public_url', '') || '').replace(/\/+$/, '');
-  const modeLabel = mode === 'token' ? 'Named Tunnel (token)' : mode === 'named' ? 'Named Tunnel' : 'Quick Tunnel';
+  const modeLabel =
+    mode === 'token' ? 'Named Tunnel (token)'
+    : mode === 'named' ? 'Named Tunnel'
+    : mode === 'tailscale' ? 'Tailscale Funnel'
+    : 'Quick Tunnel';
+  const tailscaleBin = process.env.TAILSCALE_BIN || 'tailscale';
 
   function spawnArgs() {
     if (mode === 'token') return ['tunnel', '--no-autoupdate', 'run', '--token', process.env.TUNNEL_TOKEN || ''];
@@ -86,11 +92,38 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
     } catch {}
   }
 
+  function startTailscaleFunnel() {
+    execFileSync(tailscaleBin, ['funnel', '--bg', String(port)], { encoding: 'utf8', timeout: 30000 });
+    const raw = execFileSync(tailscaleBin, ['status', '--json'], { encoding: 'utf8', timeout: 15000 });
+    const info = JSON.parse(raw);
+    const dns = String(info?.Self?.DNSName || '').replace(/\.$/, '');
+    if (!dns) throw new Error('DNSName Tailscale tidak ditemukan dari `tailscale status`.');
+    return `https://${dns}`;
+  }
+
   async function start({ manual = false } = {}) {
     if (child) return publicState();
     if (retryTimer) {
       clearTimeout(retryTimer);
       retryTimer = null;
+    }
+    if (mode === 'tailscale') {
+      intentional = false;
+      update({ status: 'starting', error: '', url: '' });
+      try {
+        const url = startTailscaleFunnel();
+        update({ status: 'running', url, error: '', pid: null, startedAt: Date.now() });
+        setSetting('tunnel_url', url);
+        audit.log({ action: 'tunnel.connect', detail: url });
+        if (manual) audit.log({ action: 'tunnel.start', detail: modeLabel });
+      } catch (err) {
+        const detail = String(err.stderr || err.message || err).split('\n').filter(Boolean).slice(-2).join(' ');
+        update({
+          status: 'error',
+          error: `Tailscale Funnel gagal: ${detail} — pastikan sudah login (\`tailscale up\`) dan daemon berjalan.`,
+        });
+      }
+      return publicState();
     }
     const cfgErr = configError();
     if (cfgErr) {
@@ -155,6 +188,14 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
 
   function stop({ manual = false } = {}) {
     intentional = true;
+    if (mode === 'tailscale') {
+      try {
+        execFileSync(tailscaleBin, ['funnel', 'reset'], { encoding: 'utf8', timeout: 15000 });
+      } catch {}
+      update({ status: 'stopped', url: '', pid: null, error: '' });
+      if (manual) audit.log({ action: 'tunnel.stop', detail: modeLabel });
+      return publicState();
+    }
     if (retryTimer) {
       clearTimeout(retryTimer);
       retryTimer = null;

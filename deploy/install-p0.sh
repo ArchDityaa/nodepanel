@@ -36,6 +36,8 @@ if [ ! -f "$HOME/.config/nodepanel/env" ]; then
 # TUNNEL_MODE=token
 # TUNNEL_TOKEN=<token dari dashboard Cloudflare Zero Trust>
 # PUBLIC_URL=https://panel.example.com
+# — atau tanpa domain sama sekali (URL tetap *.ts.net, akun Tailscale gratis):
+# TUNNEL_MODE=tailscale
 # MONITOR_WEBHOOK_URL=https://example.com/hook-alert   (opsional)
 EOF
   chmod 600 "$HOME/.config/nodepanel/env"

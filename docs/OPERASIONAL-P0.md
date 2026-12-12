@@ -48,6 +48,26 @@ luar mesin: `curl https://panel.domainanda.com/api/health`.
 > DNS-nya di Cloudflare. Tanpa itu, tetap pakai Quick Tunnel untuk beta
 > manual (bagikan URL terbaru dari panel setiap kali restart).
 
+### Alternatif tanpa domain: Tailscale Funnel (gratis)
+
+Bila belum punya domain, panel mendukung `TUNNEL_MODE=tailscale`
+(Tailscale Funnel) — alamat tetap `https://<mesin>.<tailnet>.ts.net`
+yang tidak berganti selama akun yang sama dipakai.
+
+1. Login sekali (interaktif browser, hanya Anda yang bisa):
+   `tailscale up` lalu buka URL yang dicetak perintah itu.
+2. Isi `~/.config/nodepanel/env`: `TUNNEL_MODE=tailscale`
+3. `systemctl --user restart nodepanel` — panel menjalankan
+   `tailscale funnel --bg 7000` dan menampilkan URL `*.ts.net` di status tunnel.
+   Menghentikan tunnel dari panel menjalankan `tailscale funnel reset`.
+
+Catatan jujur: trik subdomain gratis biasa (DuckDNS dll) **tidak** bisa
+untuk named tunnel Cloudflare — hostname harus di zona akun Anda, dan
+"partial setup" DNS eksternal hanya paket Business ($200/bulan). Funnel
+juga perlu dicek syarat pemakaian komersialnya di Tailscale sebelum
+dipakai sebagai alamat layanan berbayar; untuk beta/jualan kecil umumnya
+cukup, dan domain asli tetap tujuan akhirnya.
+
 ## 3. Backup terjadwal
 
 - Timer `nodepanel-backup.timer`: **setiap hari 03:30** (`Persistent=true`,
