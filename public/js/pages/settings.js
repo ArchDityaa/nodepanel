@@ -86,6 +86,9 @@ export async function mount(root) {
             <label class="fld"><span class="fl">Maks log / aplikasi (MiB)</span><input class="in mono" id="sMaxLog" type="number" min="1" max="1024" value="${Number(settings.max_log_mb) || 10}"></label>
           </div>
           <label class="sw" style="margin:2px 0 6px"><span>Aktifkan tunnel otomatis saat panel mulai</span><button class="tg ${settings.tunnel_auto ? 'on' : ''}" id="sTunnelAuto" role="switch" aria-checked="${settings.tunnel_auto ? 'true' : 'false'}"><i></i></button></label>
+          <label class="sw" style="margin:2px 0 6px"><span>Penegakan CPU/RAM per aplikasi (cgroup)</span><button class="tg ${settings.cgroup_enforcement !== false ? 'on' : ''}" id="sCgroup" role="switch" aria-checked="${settings.cgroup_enforcement !== false ? 'true' : 'false'}"><i></i></button></label>
+          <label class="sw" style="margin:2px 0 6px"><span>Isolasi user OS per aplikasi</span><button class="tg ${settings.app_unix_isolation !== false ? 'on' : ''}" id="sUnixIso" role="switch" aria-checked="${settings.app_unix_isolation !== false ? 'true' : 'false'}"><i></i></button></label>
+          <p class="tiny muted" style="margin:2px 0 0">Batas CPU/RAM mengikuti kolom per server di halaman Startup; berlaku mulai start proses berikutnya. Isolasi user butuh sudo NOPASSWD dari user panel (lihat docs/OPERASIONAL-P0.md).</p>
           <p class="tiny muted" style="margin:8px 0 0">Pengaturan berlaku untuk seluruh panel dan disimpan di database lokal.</p>
         </div>
         <div>
@@ -214,6 +217,8 @@ export async function mount(root) {
       default_expiry_days: Number(root.querySelector('#sDefaultExpiry')?.value) || 30,
       max_log_mb: Number(root.querySelector('#sMaxLog')?.value) || 10,
       tunnel_auto: root.querySelector('#sTunnelAuto').classList.contains('on'),
+      cgroup_enforcement: root.querySelector('#sCgroup')?.classList.contains('on') ?? true,
+      app_unix_isolation: root.querySelector('#sUnixIso')?.classList.contains('on') ?? true,
     };
     try {
       const res = await api('/api/settings', { method: 'PATCH', body });

@@ -1,4 +1,5 @@
 'use strict';
+const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { ensureDir, hashPassword, randomId } = require('./util');
@@ -179,6 +180,8 @@ function openDb(dataDir) {
     ['grace_period_days', 7],
     ['default_expiry_days', 30],
     ['max_log_mb', 10],
+    ['cgroup_enforcement', true],
+    ['app_unix_isolation', true],
   ]) {
     if (getSetting(key, null) === null) setSetting(key, value);
   }
@@ -188,6 +191,16 @@ function openDb(dataDir) {
 
   // Bersihkan session kedaluwarsa saat boot.
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+
+  // Database panel menyimpan hash kata sandi semua pembeli: jangan sampai
+  // terbaca user Unix aplikasi lain. Folder data cukup bisa dilalui (--x).
+  try { fs.chmodSync(dataDir, 0o751); } catch {}
+  for (const name of ['panel.db', 'panel.db-wal', 'panel.db-shm']) {
+    try { fs.chmodSync(path.join(dataDir, name), 0o640); } catch {}
+  }
+  for (const name of ['logs', 'backups', 'tmp']) {
+    try { fs.chmodSync(path.join(dataDir, name), 0o750); } catch {}
+  }
 
   return { db, getSetting, setSetting, allSettings, tx };
 }

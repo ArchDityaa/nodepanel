@@ -4,7 +4,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { ensureDir, parseEnv, tailFile } = require('./util');
 
-function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSetting }) {
+function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSetting, sandbox }) {
   const logsDir = ensureDir(path.join(dataDir, 'logs'));
   const appsDir = ensureDir(path.join(dataDir, 'apps'));
   const states = new Map();
@@ -248,11 +248,16 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
       }`,
       NODEPANEL_APP: app.slug,
       NODEPANEL_DATA: dataDir,
+      HOME: root,
     };
 
     let child;
     try {
-      child = spawn('/bin/sh', ['-c', `exec ${app.start_command}`], {
+      const wrapped = sandbox
+        ? sandbox.wrapShell({ app, command: `exec ${app.start_command}`, env, appRoot: root })
+        : { file: '/bin/sh', args: ['-c', `exec ${app.start_command}`], note: null };
+      append(slug, `[daemon] Sandbox: ${wrapped.note || 'nonaktif'}`, 'daemon');
+      child = spawn(wrapped.file, wrapped.args, {
         cwd: root,
         env,
         detached: true,

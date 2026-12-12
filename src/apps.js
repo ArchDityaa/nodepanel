@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 const { ensureDir, randomId, slugify, isPortFree, pickFreePort } = require('./util');
 const { getTemplate, TEMPLATES } = require('./templates');
 
-function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSetting }) {
+function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSetting, sandbox }) {
   const appsDir = ensureDir(path.join(dataDir, 'apps'));
   const backupsDir = ensureDir(path.join(dataDir, 'backups'));
 
@@ -329,14 +329,20 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
         pm === 'npm'
           ? `${path.join(runtime.dir, 'bin', 'npm')} install --no-audit --no-fund`
           : `${path.join(runtime.dir, 'bin', 'corepack')} ${pm} install`;
+      const appRoot = path.join(appsDir, slug);
+      const installEnv = {
+        ...process.env,
+        PATH: `${path.join(runtime.dir, 'bin')}:${process.env.PATH || ''}`,
+        COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
+        HOME: appRoot,
+      };
       manager.append(slug, `[${pm}] $ ${pm} install`, 'pm');
-      const child = spawn('/bin/sh', ['-c', cmd], {
-        cwd: path.join(appsDir, slug),
-        env: {
-          ...process.env,
-          PATH: `${path.join(runtime.dir, 'bin')}:${process.env.PATH || ''}`,
-          COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
-        },
+      const wrapped = sandbox
+        ? sandbox.wrapShell({ app, command: cmd, env: installEnv, appRoot, uniqueUnit: true })
+        : { file: '/bin/sh', args: ['-c', cmd] };
+      const child = spawn(wrapped.file, wrapped.args, {
+        cwd: appRoot,
+        env: installEnv,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       child.stdout.on('data', (b) => manager.append(slug, b.toString(), pm));

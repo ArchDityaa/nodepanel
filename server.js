@@ -18,6 +18,7 @@ const { createSchedules } = require('./src/schedules');
 const { createProxy } = require('./src/proxy');
 const { createTunnel } = require('./src/tunnel');
 const { createPtyManager } = require('./src/pty');
+const { createSandbox } = require('./src/sandbox');
 const { createRoutes, setGracefulExit } = require('./src/routes');
 const { ensureDir } = require('./src/util');
 
@@ -111,6 +112,7 @@ const tunnel = createTunnel({
   getSetting,
   setSetting,
 });
+const sandbox = createSandbox({ getSetting, dataDir: DATA_DIR });
 const manager = createProcessManager({
   db,
   dataDir: DATA_DIR,
@@ -118,6 +120,7 @@ const manager = createProcessManager({
   broadcast,
   audit,
   getSetting,
+  sandbox,
 });
 const stats = createStats({ db, dataDir: DATA_DIR, manager, broadcast });
 const apps = createApps({
@@ -128,13 +131,14 @@ const apps = createApps({
   audit,
   getTunnelUrl: () => tunnel.getUrl(),
   getSetting,
+  sandbox,
 });
 const files = createFiles({ appsDir: path.join(DATA_DIR, 'apps') });
 const backups = createBackups({ db, dataDir: DATA_DIR, manager, audit, getSetting });
-const schedules = createSchedules({ db, manager, backups, audit, getSetting, broadcast });
+const schedules = createSchedules({ db, manager, backups, audit, getSetting, broadcast, sandbox });
 const auth = createAuth(db);
 const proxy = createProxy({ db, auth });
-const ptyManager = createPtyManager({ db, dataDir: DATA_DIR, runtimes, audit });
+const ptyManager = createPtyManager({ db, dataDir: DATA_DIR, runtimes, audit, sandbox });
 
 // --- Masa aktif pembeli: suspend saat habis, purge aplikasi setelah masa tenggang ---
 const DAY_MS = 86400000;

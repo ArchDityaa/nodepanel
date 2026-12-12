@@ -275,6 +275,8 @@ function createRoutes(ctx) {
         'grace_period_days',
         'default_expiry_days',
         'max_log_mb',
+        'cgroup_enforcement',
+        'app_unix_isolation',
       ];
       for (const key of allowed) {
         if (req.body[key] === undefined) continue;

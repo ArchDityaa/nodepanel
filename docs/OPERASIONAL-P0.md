@@ -112,9 +112,33 @@ dibiarkan apa adanya.
 - [ ] Salin folder backups ke lokasi kedua (disk eksternal/cloud) — satu disk sama bukan backup penuh
 - [ ] Kata sandi admin kuat & tidak dipakai ulang
 
-## Batas yang DISENGAJA masih terbuka (P1, bukan P0)
+## P1 — penegakan CPU/RAM + isolasi OS per aplikasi
 
-Isolasi OS per pembeli dan penegakan CPU/RAM belum ada. P0 membuat panel
-**berjalan andal**, bukan membuatnya aman untuk penyewa anonim: tetap
-pasarkan sebagai beta berbayar terbatas dengan syarat tertulis (larangan
-bot berat/mining, batas 1–3 bot per akun) sampai P1 selesai.
+Diimplementasikan di `src/sandbox.js`, berlaku untuk proses utama
+aplikasi, instalasi dependensi, perintah jadwal kustom, dan (user-nya
+saja) Terminal aplikasi:
+
+- **CPU/RAM ditegakkan lewat cgroup v2** (`systemd-run --user --scope`):
+  `CPUQuota = cpu_limit × 100%`, `MemoryMax = mem_limit MiB`,
+  `MemorySwapMax = 0`, `TasksMax = 512`. Batas diambil dari kolom per
+  server yang diatur di halaman Startup. Aplikasi yang melampaui RAM
+  dihentikan kernel (OOM, exit 137) — itu penegakannya, bukan sekadar
+  tampilan. Toggle: Pengaturan → "Penegakan CPU/RAM per aplikasi (cgroup)".
+  Bila systemd-run tidak tersedia, proses jalan tanpa bungkus dan log
+  Konsol mencatatnya; start tidak pernah digagalkan karenanya.
+- **Isolasi user OS**: proses berjalan sebagai user Unix `np_<slug>`.
+  User dibuat otomatis (best-effort) saat aplikasi pertama dijalankan;
+  provisioning massal/manual: `sudo ./deploy/provision-app-users.sh`.
+  Folder aplikasi menjadi mode 2770 milik user aplikasinya, user panel
+  masuk ke semua grup aplikasi sehingga file manager tetap bekerja,
+  sedangkan aplikasi lain tidak punya izin baca. Toggle: Pengaturan →
+  "Isolasi user OS per aplikasi".
+- **Butuh sudo NOPASSWD** dari user panel khusus user `np_*` (di mesin
+  pengembangan ini sudah bebas; di server produksi tulis
+  `/etc/sudoers.d/nodepanel-apps` seperti dicetak skrip provisioning).
+  Tanpa itu panel berjalan sebagai user panel dengan peringatan di log.
+
+Sisa batas yang masih terbuka: Terminal **Host** (admin saja) tetap
+sebagai user panel; kuota disk tetap ditegakkan pemantau panel
+(bukan cgroup). Tetap pasarkan sebagai beta terbatas sampai isolasi
+ini teruji di trafik nyata.

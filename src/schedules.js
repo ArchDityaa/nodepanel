@@ -12,7 +12,7 @@ const KINDS = {
   command: 'Perintah kustom',
 };
 
-function createSchedules({ db, manager, backups, audit, getSetting, broadcast }) {
+function createSchedules({ db, manager, backups, audit, getSetting, broadcast, sandbox }) {
   const jobs = new Map();
   let ticker = null;
 
@@ -97,7 +97,12 @@ function createSchedules({ db, manager, backups, audit, getSetting, broadcast })
           break;
         case 'command':
           await new Promise((resolve, reject) => {
-            const child = spawn('/bin/sh', ['-c', row.payload], { cwd: manager.appRoot(app.slug) });
+            const jobEnv = { ...process.env, HOME: manager.appRoot(app.slug) };
+            const wrapped = sandbox
+              ? sandbox.wrapShell({ app, command: row.payload, env: jobEnv, appRoot: manager.appRoot(app.slug), uniqueUnit: true })
+              : { file: '/bin/sh', args: ['-c', row.payload] };
+            manager.append(app.slug, `[job] ${row.name}: sandbox ${wrapped.note || 'nonaktif'}`, 'job');
+            const child = spawn(wrapped.file, wrapped.args, { cwd: manager.appRoot(app.slug), env: jobEnv });
             let out = '';
             child.stdout.on('data', (b) => (out += b.toString()));
             child.stderr.on('data', (b) => (out += b.toString()));

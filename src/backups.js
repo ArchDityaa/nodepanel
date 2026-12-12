@@ -44,6 +44,8 @@ function createBackups({ db, dataDir, manager, audit, getSetting }) {
           '--exclude=node_modules',
           '--exclude=.git',
           '--exclude=.cache',
+          '--exclude=.bash_history',
+          `--exclude=${slug}/.npm`,
           '-C',
           appsDir,
           slug,
@@ -54,11 +56,13 @@ function createBackups({ db, dataDir, manager, audit, getSetting }) {
       child.stderr.on('data', (b) => (errText += b.toString()));
       child.on('error', (err) => {
         manager.append(slug, `[daemon] Backup gagal: ${err.message}`, 'daemon');
+        try { fs.rmSync(file, { force: true }); } catch {}
         reject(err);
       });
       child.on('exit', (code) => {
         if (code !== 0) {
           manager.append(slug, `[daemon] Backup gagal (kode ${code}) ${errText}`, 'daemon');
+          try { fs.rmSync(file, { force: true }); } catch {}
           return reject(new Error(`tar keluar dengan kode ${code}`));
         }
         const size = fs.existsSync(file) ? fs.statSync(file).size : 0;

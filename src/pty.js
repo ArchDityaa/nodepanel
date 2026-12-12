@@ -106,7 +106,7 @@ function appBaseEnv() {
   return out;
 }
 
-function createPtyManager({ db, dataDir, runtimes, audit }) {
+function createPtyManager({ db, dataDir, runtimes, audit, sandbox }) {
   const nodePtyMod = loadNodePty();
   const pyPtyReady = hasPythonPty();
   const sessions = new Map();
@@ -176,6 +176,7 @@ function createPtyManager({ db, dataDir, runtimes, audit }) {
         ...parseEnv(app.env),
         PORT: String(app.port),
         HOST: '127.0.0.1',
+        HISTFILE: '/dev/null',
         TERM: 'xterm-256color',
         COLORTERM: 'truecolor',
         PATH: pathParts.join(path.delimiter),
@@ -439,9 +440,23 @@ function createPtyManager({ db, dataDir, runtimes, audit }) {
     }
 
     const ctx = resolveContext({ scope, slug, user });
-    const shell = resolveShell();
-    const args = shellArgsFor(shell, ctx.scope);
+    let shell = resolveShell();
+    let args = shellArgsFor(shell, ctx.scope);
     const env = normalizeEnv(ctx.env);
+    if (ctx.scope === 'app' && sandbox && ctx.app) {
+      // Terminal aplikasi berjalan sebagai user Unix aplikasi itu sendiri
+      // (bila terprovisioning) agar tidak bisa membaca aplikasi lain.
+      // Tanpa cgroup: PTY interaktif dibungkus sudo saja.
+      env.HOME = ctx.cwd;
+      const unixUser = sandbox.ensureAppUser(ctx.app.slug, ctx.cwd);
+      if (unixUser) {
+        env.USER = unixUser;
+        env.LOGNAME = unixUser;
+        const wrapped = sandbox.wrapArgv({ app: ctx.app, file: shell, args, env, cgroup: false, appRoot: ctx.cwd });
+        shell = wrapped.file;
+        args = wrapped.args;
+      }
+    }
     const safeCols = clampCols(cols);
     const safeRows = clampRows(rows);
     const id = randomId(8);
