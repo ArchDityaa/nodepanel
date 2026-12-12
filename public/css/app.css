@@ -964,4 +964,23 @@ body.log-full-open { overflow: hidden; }
 @media (min-width: 1920px) {
   .main { padding-inline: var(--space-10); }
 }
+@media (min-width: 861px) {
+  .side-toggle { display: grid; align-self: flex-end; border-color: rgba(248,243,217,.35); color: var(--c2); }
+  .side-toggle:hover { background: rgba(248,243,217,.12); }
+  .side { transition: width .18s ease; }
+  .side-toggle .i { transform: rotate(90deg); transition: transform .18s ease; }
+  body.side-rail .side { width: var(--side-rail); padding-inline: 10px; overflow: visible; }
+  body.side-rail .brand { font-size: 0; gap: 0; justify-content: center; padding-inline: 0; }
+  body.side-rail .srv span,
+  body.side-rail .srv b,
+  body.side-rail .grp,
+  body.side-rail .nav a,
+  body.side-rail .me > div { font-size: 0; }
+  body.side-rail .nav a { justify-content: center; padding-inline: 0; }
+  body.side-rail .nav a .i { width: 20px; height: 20px; }
+  body.side-rail .srv { align-items: center; }
+  body.side-rail .me { flex-direction: column; }
+  body.side-rail .side-toggle { align-self: center; }
+  body.side-rail .side-toggle .i { transform: rotate(-90deg); }
+}
 

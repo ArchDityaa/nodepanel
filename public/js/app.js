@@ -114,7 +114,21 @@ const PAGE_MODULES = {
 let currentCleanup = null;
 let currentPage = '';
 
+// --- Sidebar rail (desktop): persist pilihan pengguna ---
+function applySidebarPref() {
+  let rail = false;
+  try { rail = localStorage.getItem('np:side') === 'rail'; } catch {}
+  document.body.classList.toggle('side-rail', rail);
+  const btn = document.getElementById('sideToggle');
+  if (btn) {
+    btn.setAttribute('aria-expanded', String(!rail));
+    btn.setAttribute('aria-label', rail ? 'Lebarkan sidebar' : 'Ciutkan sidebar');
+    btn.title = rail ? 'Lebarkan sidebar' : 'Ciutkan sidebar';
+  }
+}
+
 async function boot() {
+  applySidebarPref();
   document.body.innerHTML = '<div class="login-page"><div class="muted">Memuat NodePanel…</div></div>';
   try {
     await loadSession();
@@ -148,13 +162,14 @@ function sidebarHtml() {
         ${group.items
           .map(
             ([key, label, ico]) =>
-              `<a href="#/${key}" data-nav="${key}" class="${currentPage === key ? 'on' : ''}"${
+              `<a href="#/${key}" data-nav="${key}" title="${esc(label)}" class="${currentPage === key ? 'on' : ''}"${
                 currentPage === key ? ' aria-current="page"' : ''
               }>${icon(ico)}${label}</a>`
           )
           .join('')}`
       ).join('')}
     </nav>
+    <button class="ib side-toggle" type="button" id="sideToggle" aria-expanded="true" aria-controls="sideNav" aria-label="Ciutkan sidebar" title="Ciutkan sidebar">${icon('chevron')}</button>
     <div class="me">
       <span class="av">${esc(initials(me.name))}</span>
       <div><b>${esc(me.name)}</b><span>${me.role === 'admin' ? 'Administrator' : 'Operator'}</span></div>
@@ -272,6 +287,12 @@ function renderShell() {
     e.stopPropagation();
     openServerSwitch(e.currentTarget);
   });
+  document.getElementById('sideToggle')?.addEventListener('click', () => {
+    const rail = document.body.classList.toggle('side-rail');
+    try { localStorage.setItem('np:side', rail ? 'rail' : 'full'); } catch {}
+    applySidebarPref();
+  });
+  applySidebarPref();
   // Menu mobile "Lainnya": membuka navigasi penuh dari sidebar sebagai panel bawah bar atas.
   const sideEl = document.querySelector('.side');
   const moreBtn = document.getElementById('mNavMore');
