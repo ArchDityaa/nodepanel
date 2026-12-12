@@ -102,7 +102,7 @@ export async function mount(root) {
       return `<div class="banner">${icon('check')} <span class="grow">${esc(result.message || 'Query dieksekusi.')}${result.changes !== null && result.changes !== undefined ? ` · ${result.changes} baris terpengaruh` : ''}</span></div>`;
     }
     if (!result.columns.length) return '<p class="small muted" style="margin:6px 0">Query tidak mengembalikan kolom.</p>';
-    return `<div class="table-wrap" style="max-height:420px"><table class="tbl"><thead><tr>${result.columns
+    return `<div class="table-wrap wrap-data" style="max-height:420px"><table class="tbl"><thead><tr>${result.columns
       .map((c) => `<th>${esc(c)}</th>`)
       .join('')}</tr></thead><tbody>${result.rows
       .map(

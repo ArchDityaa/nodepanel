@@ -30,16 +30,33 @@ function isSecure(req) {
 function createAuth(db) {
   const attempts = new Map();
 
+  const DAY_MS = 86400000;
+
+  function getSettingDirect(key, fallback = null) {
+    const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+    if (!row) return fallback;
+    try {
+      return JSON.parse(row.value);
+    } catch {
+      return row.value;
+    }
+  }
+
+  // Akun operator yang masa aktifnya habis tidak dianggap masuk (di semua jalur).
+  function accountExpired(user, now = Date.now()) {
+    return !!(user && user.role !== 'admin' && user.expires_at && Number(user.expires_at) < now);
+  }
+
   function sessionUser(req) {
     const sid = parseCookies(req)[COOKIE];
     if (!sid) return null;
     const row = db
       .prepare(
-        'SELECT s.id AS sid, s.csrf, s.expires_at, u.id, u.username, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?'
+        'SELECT s.id AS sid, s.csrf, s.expires_at AS session_expires_at, u.id, u.username, u.name, u.role, u.expires_at, u.suspended_at, u.purged_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?'
       )
       .get(sid);
     if (!row) return null;
-    if (Number(row.expires_at) < Date.now()) {
+    if (Number(row.session_expires_at) < Date.now() || accountExpired(row)) {
       db.prepare('DELETE FROM sessions WHERE id = ?').run(sid);
       return null;
     }
@@ -49,6 +66,8 @@ function createAuth(db) {
       username: row.username,
       name: row.name,
       role: row.role,
+      expires_at: row.expires_at || null,
+      suspended_at: row.suspended_at || null,
     };
   }
 
@@ -103,6 +122,11 @@ function createAuth(db) {
       err.status = 401;
       throw err;
     }
+    if (accountExpired(user)) {
+      const err = new Error('Masa aktif akun ini telah habis. Hubungi administrator untuk memperpanjang.');
+      err.status = 403;
+      throw err;
+    }
     const id = crypto.randomBytes(32).toString('hex');
     const csrf = crypto.randomBytes(24).toString('hex');
     const now = Date.now();
@@ -115,7 +139,7 @@ function createAuth(db) {
       cookie: `${COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(
         SESSION_TTL / 1000
       )}${isSecure(req) ? '; Secure' : ''}`,
-      user: { id: user.id, username: user.username, name: user.name, role: user.role },
+      user: { id: user.id, username: user.username, name: user.name, role: user.role, expires_at: user.expires_at || null },
     };
   }
 
@@ -125,13 +149,46 @@ function createAuth(db) {
     return `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
   }
 
+  function parseExpiryValue(raw) {
+    if (raw === undefined || raw === null || raw === '') return undefined;
+    const t = typeof raw === 'number' ? raw : Date.parse(String(raw));
+    if (!Number.isFinite(t)) {
+      const err = new Error('Tanggal masa aktif tidak valid.');
+      err.status = 400;
+      throw err;
+    }
+    return t;
+  }
+
+  function daysValue(...vals) {
+    for (const v of vals) {
+      if (v !== undefined && v !== null && v !== '') return v;
+    }
+    return undefined;
+  }
+
+  function expiryFromDays(rawDays, base = Date.now()) {
+    const d = Number(rawDays);
+    if (!Number.isFinite(d) || d <= 0) {
+      const err = new Error('Durasi masa aktif harus berupa jumlah hari positif.');
+      err.status = 400;
+      throw err;
+    }
+    return base + d * DAY_MS;
+  }
+
+  function defaultExpiry() {
+    const def = Number(getSettingDirect('default_expiry_days', 30)) || 30;
+    return Date.now() + def * DAY_MS;
+  }
+
   function listUsers() {
     return db
-      .prepare('SELECT id, username, name, role, created_at FROM users ORDER BY created_at ASC')
+      .prepare('SELECT id, username, name, role, created_at, expires_at, suspended_at, purged_at FROM users ORDER BY created_at ASC')
       .all();
   }
 
-  function createUser({ username, name, password, role }) {
+  function createUser({ username, name, password, role, expiresAt, expires_at, durationDays, duration_days, expiresDays, expires_days, days }) {
     const clean = String(username || '').trim().toLowerCase();
     if (!/^[a-z0-9._-]{3,32}$/.test(clean)) {
       const err = new Error('Username 3–32 karakter, hanya huruf kecil, angka, titik, garis.');
@@ -148,21 +205,40 @@ function createAuth(db) {
       err.status = 409;
       throw err;
     }
+    const cleanRole = role === 'admin' ? 'admin' : 'operator';
+    let expiresAtVal = null;
+    if (cleanRole !== 'admin') {
+      const rawExp = expiresAt !== undefined ? expiresAt : expires_at;
+      const parsed = parseExpiryValue(rawExp);
+      const rawDays = daysValue(durationDays, duration_days, expiresDays, expires_days, days);
+      if (parsed !== undefined) expiresAtVal = parsed;
+      else if (rawDays !== undefined) expiresAtVal = expiryFromDays(rawDays);
+      else expiresAtVal = defaultExpiry();
+      if (expiresAtVal !== null && expiresAtVal < Date.now()) expiresAtVal = Date.now();
+    }
     const id = randomId();
     db.prepare(
-      'INSERT INTO users (id, username, name, password, role, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      'INSERT INTO users (id, username, name, password, role, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
     ).run(
       id,
       clean,
       String(name || clean).trim(),
       hashPassword(password),
-      role === 'admin' ? 'admin' : 'operator',
-      new Date().toISOString()
+      cleanRole,
+      new Date().toISOString(),
+      expiresAtVal
     );
-    return db.prepare('SELECT id, username, name, role, created_at FROM users WHERE id = ?').get(id);
+    return db
+      .prepare('SELECT id, username, name, role, created_at, expires_at, suspended_at, purged_at FROM users WHERE id = ?')
+      .get(id);
   }
 
-  function updateUser(id, { name, password, role }) {
+  function updateUser(id, input = {}) {
+    const { name, password, role } = input;
+    const {
+      expiresAt, expires_at, durationDays, duration_days, expiresDays, expires_days, days,
+      extendDays, extend_days, clearExpiry,
+    } = input;
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
     if (!user) {
       const err = new Error('Pengguna tidak ditemukan.');
@@ -190,7 +266,42 @@ function createAuth(db) {
       db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashPassword(password), id);
       db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').run(id, '');
     }
-    return db.prepare('SELECT id, username, name, role, created_at FROM users WHERE id = ?').get(id);
+    // --- Masa aktif: admin tidak pernah kedaluwarsa; operator bisa diperpanjang/dibersihkan ---
+    const finalRole = role !== undefined ? (role === 'admin' ? 'admin' : 'operator') : user.role;
+    const rawExp = expiresAt !== undefined ? expiresAt : expires_at;
+    const rawExtend = daysValue(extendDays, extend_days, durationDays, duration_days, expiresDays, expires_days, days);
+    let newExpires = user.expires_at || null;
+    let expiryTouched = false;
+    if (finalRole === 'admin') {
+      newExpires = null;
+      expiryTouched = true;
+    } else if (clearExpiry) {
+      newExpires = null;
+      expiryTouched = true;
+    } else if (rawExp !== undefined) {
+      const parsed = parseExpiryValue(rawExp);
+      newExpires = parsed === undefined ? null : parsed;
+      expiryTouched = true;
+    } else if (rawExtend !== undefined) {
+      const base = user.expires_at && Number(user.expires_at) > Date.now() ? Number(user.expires_at) : Date.now();
+      newExpires = expiryFromDays(rawExtend, base);
+      expiryTouched = true;
+    } else if (user.role === 'admin' && finalRole !== 'admin') {
+      newExpires = defaultExpiry();
+      expiryTouched = true;
+    }
+    if (expiryTouched) {
+      const renewed = newExpires && Number(newExpires) > Date.now();
+      db.prepare('UPDATE users SET expires_at = ?, suspended_at = ?, purged_at = ? WHERE id = ?').run(
+        newExpires,
+        renewed ? null : user.suspended_at || null,
+        renewed ? null : user.purged_at || null,
+        id
+      );
+    }
+    return db
+      .prepare('SELECT id, username, name, role, created_at, expires_at, suspended_at, purged_at FROM users WHERE id = ?')
+      .get(id);
   }
 
   function deleteUser(id, currentId) {
@@ -243,6 +354,7 @@ function createAuth(db) {
     updateUser,
     deleteUser,
     changePassword,
+    accountExpired,
   };
 }
 

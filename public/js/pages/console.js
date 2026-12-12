@@ -17,7 +17,7 @@ import {
   promptDialog,
   formModal,
   copyText,
-} from '../ui.js';
+} from '../ui.js?v=2';
 import { openCreateServer } from '../create.js';
 
 const TEMPLATE_FALLBACK = [
@@ -113,6 +113,13 @@ export async function mount(root, { refreshChrome } = {}) {
   let netHistory = [];
   let uptimeBase = currentStats.uptime || 0;
   let uptimeAt = Date.now();
+  // Kontrol log mobile: jeda, filter, bungkus baris, ukuran font, fokus QR.
+  let logPaused = false;
+  let pendingLines = [];
+  let logFilter = '';
+  let logWrap = !window.matchMedia('(max-width: 860px)').matches;
+  let logFont = window.matchMedia('(max-width: 560px)').matches ? 12 : 13;
+  let logFocus = false;
 
   function netValues() {
     const host = data.stats?.host || {};
@@ -251,6 +258,16 @@ export async function mount(root, { refreshChrome } = {}) {
     </section>
     <section class="stats" aria-label="Penggunaan sumber daya" id="statsGrid">${statHtml()}</section>
     <p class="tiny muted" id="statNote" aria-live="polite" style="margin:8px 2px 0">${current.running ? 'Live · diperbarui tiap 2 detik' : 'Server berhenti — grafik idle'}</p>
+    <section class="console-actionbar" id="consoleActionBar" aria-label="Aksi cepat server">
+      <div class="cab-status"><span class="dot${current.running ? '' : ' off'}" id="cabDot"></span><div><b>${esc(current.name)}</b><small id="cabMeta">${esc(statusMeta(current.status)[1])}</small></div></div>
+      <div class="cab-actions">
+        <button class="ib" id="cabTerminal" aria-label="Buka terminal" title="Terminal">${icon('terminal')}</button>
+        <button class="btn bs" id="cabStart" ${current.running ? 'disabled' : ''}>Start</button>
+        <button class="btn bs" id="cabRestart" ${current.running ? '' : 'disabled'}>Restart</button>
+        <button class="btn bs" id="cabStop" ${current.running ? '' : 'disabled'}>Stop</button>
+        <button class="btn bs dk" id="cabKill" ${current.running ? '' : 'disabled'}>Kill</button>
+      </div>
+    </section>
     <section class="cols">
       <div class="left">
         <div class="card term">
@@ -295,15 +312,142 @@ export async function mount(root, { refreshChrome } = {}) {
   function konsolTabHtml() {
     const disabled = !current.running;
     const warn = disabled
-      ? `<p class="tiny warn" style="margin:4px 0 0">Aplikasi tidak berjalan. Klik Start sebelum mengetik perintah.</p>`
-      : `<p class="tiny muted" style="margin:4px 0 0">Beberapa aplikasi tidak membaca input konsol — perintah dikirim namun tidak ada respons.</p>`;
+      ? `<p class="tiny warn log-warn">Aplikasi tidak berjalan. Klik Start sebelum mengetik perintah.</p>`
+      : `<p class="tiny muted log-warn">Beberapa aplikasi tidak membaca input konsol — perintah dikirim namun tidak ada respons.</p>`;
     return `
+      <div class="log-tools" role="toolbar" aria-label="Kontrol log">
+        <label class="search log-filter">${icon('search')}<input id="logFilter" type="search" placeholder="Filter log…" aria-label="Filter log" value="${esc(logFilter)}" autocomplete="off"></label>
+        <button class="btn bs log-tool" id="btnLogPause" type="button" aria-pressed="${logPaused}">${icon(logPaused ? 'play' : 'pause')}<span>${logPaused ? 'Lanjut' : 'Jeda'}</span></button>
+        <button class="btn bs log-tool" id="btnLogWrap" type="button" aria-pressed="${logWrap}">${icon('wrap')}<span>Bungkus</span></button>
+        <button class="btn bs log-tool" id="btnLogCopy" type="button">${icon('copy')}<span>Salin</span></button>
+        <button class="btn bs log-tool log-font-btn" id="btnLogFontDown" type="button" aria-label="Perkecil font log">A−</button>
+        <button class="btn bs log-tool log-font-btn" id="btnLogFontUp" type="button" aria-label="Perbesar font log">A+</button>
+        <button class="btn bs log-tool" id="btnLogFocus" type="button" aria-pressed="${logFocus}">${icon(logFocus ? 'minimize' : 'maximize')}<span>${logFocus ? 'Keluar fokus' : 'Fokus QR'}</span></button>
+        <span class="log-meta" id="logMeta" aria-live="polite"></span>
+      </div>
       <div class="log" role="log" aria-label="Output konsol" id="logBox">
         ${logEntries.map(logLine).join('')}
         <p><span class="cur"></span></p>
       </div>
-      <form class="cmd" id="cmdForm" autocomplete="off"><span>$</span><input placeholder="Ketik perintah lalu tekan Enter…" aria-label="Perintah konsol" id="cmdInput"${disabled ? ' disabled' : ''}><button class="btn bs" type="submit" aria-label="Kirim perintah"${disabled ? ' disabled' : ''}>${icon('send')}</button></form>
-      ${warn}`;
+      ${warn}
+      <form class="cmd" id="cmdForm" autocomplete="off"><span>$</span><input placeholder="Ketik perintah lalu tekan Enter…" aria-label="Perintah konsol" id="cmdInput"${disabled ? ' disabled' : ''}><button class="btn bs" type="submit" aria-label="Kirim perintah"${disabled ? ' disabled' : ''}>${icon('send')}</button></form>`;
+  }
+
+  function refreshLogMeta() {
+    const meta = root.querySelector('#logMeta');
+    if (!meta) return;
+    const box = root.querySelector('#logBox');
+    const total = box ? box.querySelectorAll('p.ln').length : logEntries.length;
+    const vis = box ? box.querySelectorAll('p.ln:not(.log-hidden)').length : total;
+    meta.textContent = logPaused
+      ? `Jeda — ${pendingLines.length} baris baru menunggu`
+      : logFilter
+        ? `${vis} dari ${total} baris cocok`
+        : `${total} baris`;
+  }
+
+  function applyLogFilter() {
+    const box = root.querySelector('#logBox');
+    if (!box) return;
+    box.querySelectorAll('p.ln').forEach((p) => {
+      p.classList.toggle('log-hidden', !!logFilter && !p.textContent.toLowerCase().includes(logFilter));
+    });
+    refreshLogMeta();
+  }
+
+  function applyLogPrefs() {
+    const box = root.querySelector('#logBox');
+    if (box) {
+      box.classList.toggle('log-nowrap', !logWrap);
+      box.classList.toggle('log-wrap', logWrap);
+      box.style.fontSize = `${logFocus ? Math.min(20, logFont + 2) : logFont}px`;
+    }
+    const wrapBtn = root.querySelector('#btnLogWrap');
+    if (wrapBtn) wrapBtn.setAttribute('aria-pressed', String(logWrap));
+  }
+
+  function setLogPaused(paused) {
+    logPaused = paused;
+    const btn = root.querySelector('#btnLogPause');
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(paused));
+      btn.innerHTML = `${icon(paused ? 'play' : 'pause')}<span>${paused ? 'Lanjut' : 'Jeda'}</span>`;
+    }
+    if (!paused && pendingLines.length) {
+      const toInsert = pendingLines;
+      pendingLines = [];
+      insertLogLines(toInsert);
+      const box = root.querySelector('#logBox');
+      if (box) box.scrollTop = box.scrollHeight;
+    }
+    refreshLogMeta();
+  }
+
+  function onViewportResize() {
+    if (logFocus) {
+      const card = root.querySelector('.card.term');
+      if (card && window.visualViewport) card.style.height = `${window.visualViewport.height}px`;
+    }
+    // Saat keyboard naik/turun, jaga input konsol tetap terlihat di viewport visual.
+    const cmd = root.querySelector('#cmdInput');
+    if (cmd && document.activeElement === cmd && window.matchMedia('(max-width: 860px)').matches) {
+      try { cmd.scrollIntoView({ block: 'end' }); } catch {}
+    }
+  }
+
+  function setLogFocus(on) {
+    logFocus = on;
+    const card = root.querySelector('.card.term');
+    if (card) {
+      card.classList.toggle('log-full', on);
+      card.style.height = on && window.visualViewport ? `${window.visualViewport.height}px` : '';
+    }
+    document.body.classList.toggle('log-full-open', on);
+    const btn = root.querySelector('#btnLogFocus');
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(on));
+      btn.innerHTML = `${icon(on ? 'minimize' : 'maximize')}<span>${on ? 'Keluar fokus' : 'Fokus QR'}</span>`;
+    }
+    applyLogPrefs();
+    if (on) {
+      const box = root.querySelector('#logBox');
+      if (box) box.scrollTop = box.scrollHeight;
+    }
+  }
+
+  function onConsoleKeydown(e) {
+    if (e.key === 'Escape' && logFocus) setLogFocus(false);
+  }
+
+  function bindLogControls() {
+    const filterInput = root.querySelector('#logFilter');
+    filterInput?.addEventListener('input', (e) => {
+      logFilter = e.target.value.trim().toLowerCase();
+      applyLogFilter();
+    });
+    root.querySelector('#btnLogPause')?.addEventListener('click', () => setLogPaused(!logPaused));
+    root.querySelector('#btnLogWrap')?.addEventListener('click', () => {
+      logWrap = !logWrap;
+      applyLogPrefs();
+    });
+    root.querySelector('#btnLogCopy')?.addEventListener('click', () => {
+      const box = root.querySelector('#logBox');
+      const lines = box
+        ? [...box.querySelectorAll('p.ln:not(.log-hidden)')].map((p) => p.textContent.trim())
+        : [];
+      if (lines.length) copyText(lines.join('\n'));
+    });
+    root.querySelector('#btnLogFontDown')?.addEventListener('click', () => {
+      logFont = Math.max(10, logFont - 1);
+      applyLogPrefs();
+    });
+    root.querySelector('#btnLogFontUp')?.addEventListener('click', () => {
+      logFont = Math.min(18, logFont + 1);
+      applyLogPrefs();
+    });
+    root.querySelector('#btnLogFocus')?.addEventListener('click', () => setLogFocus(!logFocus));
+    document.addEventListener('keydown', onConsoleKeydown);
+    window.visualViewport?.addEventListener('resize', onViewportResize);
   }
 
   function chartSeries() {
@@ -351,8 +495,11 @@ export async function mount(root, { refreshChrome } = {}) {
       else b.removeAttribute('aria-current');
     });
     if (tab === 'konsol') {
+      applyLogPrefs();
+      applyLogFilter();
       const box = root.querySelector('#logBox');
       if (box) box.scrollTop = box.scrollHeight;
+      bindLogControls();
       bindCommand();
     }
   }
@@ -386,6 +533,8 @@ export async function mount(root, { refreshChrome } = {}) {
     set('#memSpark', sparkline(history.map((h) => (h.mem || 0) / 1048576), { min: 0 }));
     set('#diskSpark', sparkline(history.map((h) => (h.disk !== undefined ? h.disk : diskBytes) / 1048576), { min: 0 }));
     set('#netSpark', sparkline(netHistory, { min: 0 }));
+    const cabMeta = root.querySelector('#cabMeta');
+    if (cabMeta) cabMeta.textContent = `${statusMeta(current.status)[1]} · CPU ${fmtCpu(cpu)} · ${fmtMem(memMb)}`;
     const note = root.querySelector('#statNote');
     if (note) {
       note.textContent =
@@ -416,6 +565,14 @@ export async function mount(root, { refreshChrome } = {}) {
     setDisabled('#btnRestart', !running);
     setDisabled('#btnStop', !running);
     setDisabled('#btnKill', !running);
+    setDisabled('#cabStart', running);
+    setDisabled('#cabRestart', !running);
+    setDisabled('#cabStop', !running);
+    setDisabled('#cabKill', !running);
+    const cabDot = root.querySelector('#cabDot');
+    if (cabDot) cabDot.classList.toggle('off', !running);
+    const cabMeta = root.querySelector('#cabMeta');
+    if (cabMeta) cabMeta.textContent = `${stLabel} · CPU ${fmtCpu(currentStats.cpu)} · ${fmtMem((Number(currentStats.mem) || 0) / 1048576)}`;
     updateUptime();
   }
 
@@ -430,16 +587,15 @@ export async function mount(root, { refreshChrome } = {}) {
     }
   }
 
-  function appendLogs(lines) {
-    if (tab !== 'konsol') return;
+  function insertLogLines(lines) {
     const box = root.querySelector('#logBox');
     if (!box) return;
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     for (const line of lines) {
-      logEntries.push(line);
       const tpl = document.createElement('div');
       tpl.innerHTML = logLine(line);
       const node = tpl.firstElementChild;
+      if (logFilter && !node.textContent.toLowerCase().includes(logFilter)) node.classList.add('log-hidden');
       const cursor = box.querySelector('p:last-child .cur');
       if (cursor) box.insertBefore(node, cursor.parentElement);
       else box.appendChild(node);
@@ -450,6 +606,20 @@ export async function mount(root, { refreshChrome } = {}) {
       for (let i = 0; i < paras.length - 1200; i += 1) paras[i].remove();
     }
     if (nearBottom) box.scrollTop = box.scrollHeight;
+    refreshLogMeta();
+  }
+
+  function appendLogs(lines) {
+    for (const line of lines) logEntries.push(line);
+    if (logEntries.length > 1200) logEntries = logEntries.slice(-1200);
+    if (tab !== 'konsol') return;
+    if (logPaused) {
+      pendingLines.push(...lines);
+      if (pendingLines.length > 2000) pendingLines = pendingLines.slice(-2000);
+      refreshLogMeta();
+      return;
+    }
+    insertLogLines(lines);
   }
 
   function bindCommand() {
@@ -488,6 +658,14 @@ export async function mount(root, { refreshChrome } = {}) {
         input.value = historyCmds[idx] || '';
       }
     });
+    input.addEventListener('focus', () => {
+      // Di mobile, gulir input ke atas keyboard setelah keyboard selesai naik.
+      if (window.matchMedia('(max-width: 860px)').matches) {
+        setTimeout(() => {
+          try { input.scrollIntoView({ block: 'end' }); } catch {}
+        }, 350);
+      }
+    });
     input.focus();
   }
 
@@ -496,6 +674,7 @@ export async function mount(root, { refreshChrome } = {}) {
       btn.addEventListener('click', () => {
         if (tab === btn.dataset.tab) return;
         tab = btn.dataset.tab;
+        if (tab !== 'konsol') setLogFocus(false);
         renderTab();
         updateStatsDom();
       });
@@ -512,6 +691,12 @@ export async function mount(root, { refreshChrome } = {}) {
       }
     };
     root.querySelector('#btnTerminal')?.addEventListener('click', () => navigate('#/terminal'));
+    // Bar aksi lengket mendelegasikan ke tombol utama yang sama (termasuk konfirmasi Kill).
+    root.querySelector('#cabTerminal')?.addEventListener('click', () => navigate('#/terminal'));
+    root.querySelector('#cabStart')?.addEventListener('click', () => root.querySelector('#btnStart')?.click());
+    root.querySelector('#cabRestart')?.addEventListener('click', () => root.querySelector('#btnRestart')?.click());
+    root.querySelector('#cabStop')?.addEventListener('click', () => root.querySelector('#btnStop')?.click());
+    root.querySelector('#cabKill')?.addEventListener('click', () => root.querySelector('#btnKill')?.click());
     root.querySelector('#btnStart')?.addEventListener('click', () => act('start'));
     root.querySelector('#btnStop')?.addEventListener('click', () => act('stop'));
     root.querySelector('#btnRestart')?.addEventListener('click', () => act('restart'));
@@ -760,6 +945,9 @@ export async function mount(root, { refreshChrome } = {}) {
   return () => {
     clearInterval(tick);
     offWS();
+    document.removeEventListener('keydown', onConsoleKeydown);
+    window.visualViewport?.removeEventListener('resize', onViewportResize);
+    document.body.classList.remove('log-full-open');
   };
 }
 

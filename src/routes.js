@@ -34,6 +34,32 @@ function createRoutes(ctx) {
 
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+  // Statistik hanya untuk aplikasi yang boleh dilihat pengguna ini.
+  function scopedStats(user, snapshot, knownSlugs = null) {
+    if (!user || user.role === 'admin') return snapshot;
+    const slugs = new Set(
+      (knownSlugs || apps.list(user).map((a) => a.slug)).map((s) => (typeof s === 'string' ? s : s.slug))
+    );
+    const pick = (obj) => {
+      const out = {};
+      for (const k of Object.keys(obj || {})) if (slugs.has(k)) out[k] = obj[k];
+      return out;
+    };
+    return { ...snapshot, apps: pick(snapshot.apps), history: pick(snapshot.history) };
+  }
+
+  // Otorisasi untuk endpoint backup global (/api/backups/:id/...).
+  function requireBackupAccess(id, user) {
+    const row = backups.get(id);
+    const appRow = db.prepare('SELECT * FROM apps WHERE id = ?').get(row.app_id);
+    if (!appRow || (user && user.role !== 'admin' && appRow.owner_id !== user.id)) {
+      const err = new Error('Backup tidak ditemukan.');
+      err.status = 404;
+      throw err;
+    }
+    return row;
+  }
+
   const archive = createArchive({ dataDir, getSetting });
   archive.cleanupTmp(0);
 
@@ -201,7 +227,7 @@ function createRoutes(ctx) {
       csrf: req.user.csrf,
       settings: settingsHelpers.publicSettings(),
       tunnel: tunnel.publicState(),
-      stats: stats.snapshot(),
+      stats: scopedStats(req.user, stats.snapshot()),
       nodes: db.prepare('SELECT * FROM nodes').all(),
       versions: runtimes.SUPPORTED,
       installed: runtimes.installedList(),
@@ -232,6 +258,7 @@ function createRoutes(ctx) {
 
   app.patch(
     '/api/settings',
+    auth.requireAdmin,
     wrap(async (req, res) => {
       const allowed = [
         'panel_name',
@@ -244,11 +271,15 @@ function createRoutes(ctx) {
         'max_zip_entries',
         'max_extract_mb',
         'default_node',
+        'max_apps_per_user',
+        'grace_period_days',
+        'default_expiry_days',
+        'max_log_mb',
       ];
       for (const key of allowed) {
         if (req.body[key] === undefined) continue;
         let value = req.body[key];
-        if (['backup_retention', 'max_backups', 'max_upload_mb', 'max_zip_mb', 'max_zip_entries', 'max_extract_mb'].includes(key)) {
+        if (['backup_retention', 'max_backups', 'max_upload_mb', 'max_zip_mb', 'max_zip_entries', 'max_extract_mb', 'max_apps_per_user', 'grace_period_days', 'default_expiry_days', 'max_log_mb'].includes(key)) {
           value = Math.max(1, Number(value) || 1);
         }
         if (key === 'timezone') {
@@ -268,10 +299,11 @@ function createRoutes(ctx) {
     })
   );
 
-  app.get('/api/system', (req, res) => res.json(systemInfo()));
+  app.get('/api/system', auth.requireAdmin, (req, res) => res.json(systemInfo()));
 
   app.post(
     '/api/system/restart',
+    auth.requireAdmin,
     wrap(async (req, res) => {
       audit.log({ userId: req.user.id, action: 'system.restart', detail: 'Panel' });
       res.json({ ok: true });
@@ -291,6 +323,7 @@ function createRoutes(ctx) {
 
   app.post(
     '/api/system/audit/clear',
+    auth.requireAdmin,
     wrap(async (req, res) => {
       audit.clear();
       audit.log({ userId: req.user.id, action: 'audit.clear', detail: 'Semua aktivitas dibersihkan' });
@@ -315,7 +348,8 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps',
     wrap(async (req, res) => {
-      res.json({ apps: apps.list(), stats: stats.snapshot(), tunnel: tunnel.publicState() });
+      const list = apps.list(req.user);
+      res.json({ apps: list, stats: scopedStats(req.user, stats.snapshot(), list), tunnel: tunnel.publicState() });
     })
   );
 
@@ -332,14 +366,14 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       res.json({
         app: appData,
         backups: backups.list(appData),
         schedules: schedules.list(appData.id),
         files: files.list(req.params.slug, req.query.path || ''),
         activity: audit.list({ appId: appData.id, limit: 40 }),
-        stats: stats.snapshot(),
+        stats: scopedStats(req.user, stats.snapshot()),
         tunnel: tunnel.publicState(),
       });
     })
@@ -348,7 +382,7 @@ function createRoutes(ctx) {
   app.patch(
     '/api/apps/:slug',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       if (req.body.port !== undefined && Number(req.body.port) !== appData.port) {
         const port = await apps.choosePort(req.body.port, req.params.slug);
         req.body.port = port;
@@ -372,7 +406,7 @@ function createRoutes(ctx) {
     app.post(
       `/api/apps/:slug/${action}`,
       wrap(async (req, res) => {
-        apps.requireApp(req.params.slug);
+        apps.requireApp(req.params.slug, req.user);
         if (action === 'start') await manager.start(req.params.slug);
         else if (action === 'stop') await manager.stop(req.params.slug);
         else if (action === 'restart') await manager.restart(req.params.slug);
@@ -385,7 +419,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/install',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug);
+      apps.requireApp(req.params.slug, req.user);
       res.json({ started: true });
       apps.install(req.params.slug, req.user).catch(() => {});
     })
@@ -394,6 +428,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/logs',
     wrap(async (req, res) => {
+      apps.requireApp(req.params.slug, req.user);
       res.json({ lines: manager.history(req.params.slug, Math.min(3000, Number(req.query.limit) || 1500)) });
     })
   );
@@ -401,7 +436,7 @@ function createRoutes(ctx) {
   app.delete(
     '/api/apps/:slug/logs',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       manager.clearLogs(req.params.slug);
       audit.log({ appId: appData.id, userId: req.user.id, action: 'log.clear', detail: appData.name });
       res.json({ ok: true });
@@ -411,7 +446,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/logs/download',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug);
+      apps.requireApp(req.params.slug, req.user);
       const file = manager.logFile(req.params.slug);
       if (!fs.existsSync(file)) return res.status(404).json({ error: 'Log belum tersedia.' });
       res.download(file, `${req.params.slug}.log`);
@@ -421,6 +456,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/input',
     wrap(async (req, res) => {
+      apps.requireApp(req.params.slug, req.user);
       const line = String((req.body || {}).line || '');
       if (!line.trim()) return res.status(400).json({ error: 'Perintah kosong.' });
       manager.sendInput(req.params.slug, line);
@@ -431,7 +467,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/activity',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       res.json({ activity: audit.list({ appId: appData.id, limit: Number(req.query.limit) || 100 }) });
     })
   );
@@ -439,6 +475,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/stats',
     wrap(async (req, res) => {
+      apps.requireApp(req.params.slug, req.user);
       const snapshot = stats.snapshot();
       res.json({
         stats: snapshot.apps[req.params.slug] || null,
@@ -545,7 +582,7 @@ function createRoutes(ctx) {
         });
         broadcast({ type: 'apps-changed' });
         res.status(201).json({
-          app: apps.get(created.slug),
+          app: apps.get(created.slug, req.user),
           imported: stats,
           detected: {
             package: pkg,
@@ -577,7 +614,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/files/import',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       const entry = takeToken((req.body || {}).token, req.user);
       const info = entry.info;
       const body = req.body || {};
@@ -624,7 +661,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/files/archive',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug);
+      apps.requireApp(req.params.slug, req.user);
       const rel = String(req.query.path || '');
       if (!rel) return res.status(400).json({ error: 'Path arsip wajib diisi.' });
       const target = files.resolve(req.params.slug, rel);
@@ -638,7 +675,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/files/extract',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       const body = req.body || {};
       const rel = String(body.path || '');
       if (!rel) return res.status(400).json({ error: 'Path arsip wajib diisi.' });
@@ -685,6 +722,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/files',
     wrap(async (req, res) => {
+      apps.requireApp(req.params.slug, req.user);
       res.json(files.list(req.params.slug, req.query.path || ''));
     })
   );
@@ -692,6 +730,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/files/read',
     wrap(async (req, res) => {
+      apps.requireApp(req.params.slug, req.user);
       res.json(files.read(req.params.slug, req.query.path || ''));
     })
   );
@@ -699,7 +738,7 @@ function createRoutes(ctx) {
   app.put(
     '/api/apps/:slug/files',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       const { path: rel, content } = req.body || {};
       if (!rel) return res.status(400).json({ error: 'Path wajib diisi.' });
       const result = files.write(req.params.slug, rel, content);
@@ -711,7 +750,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/files/mkdir',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       const rel = String((req.body || {}).path || '').replace(/\/+$/, '');
       if (!rel) return res.status(400).json({ error: 'Nama folder wajib diisi.' });
       files.mkdir(req.params.slug, rel);
@@ -723,7 +762,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/files/rename',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       const { from, to } = req.body || {};
       if (!from || !to) return res.status(400).json({ error: 'Path asal dan tujuan wajib diisi.' });
       files.rename(req.params.slug, from, to);
@@ -735,7 +774,7 @@ function createRoutes(ctx) {
   app.delete(
     '/api/apps/:slug/files',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       const rel = String(req.query.path || '');
       files.remove(req.params.slug, rel);
       audit.log({ appId: appData.id, userId: req.user.id, action: 'file.delete', detail: rel });
@@ -746,6 +785,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/files/download',
     wrap(async (req, res) => {
+      apps.requireApp(req.params.slug, req.user);
       const rel = String(req.query.path || '');
       const target = files.resolve(req.params.slug, rel);
       if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {
@@ -758,6 +798,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/files/search',
     wrap(async (req, res) => {
+      apps.requireApp(req.params.slug, req.user);
       res.json({ results: files.search(req.params.slug, req.query.q || '') });
     })
   );
@@ -765,7 +806,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/files/upload',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       const dir = String(req.query.path || '');
       const maxMb = Number(getSetting('max_upload_mb', 100)) || 100;
       const uploaded = [];
@@ -812,7 +853,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/backups',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       res.json({ backups: backups.list(appData), max: Number(getSetting('max_backups', 5)) });
     })
   );
@@ -820,7 +861,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/backups',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       const record = await backups.create(appData, {
         name: (req.body || {}).name,
         lock: !!(req.body || {}).lock,
@@ -833,6 +874,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/backups/:id/restore',
     wrap(async (req, res) => {
+      requireBackupAccess(req.params.id, req.user);
       await backups.restore(req.params.id, { restart: true, user: req.user });
       broadcast({ type: 'apps-changed' });
       res.json({ ok: true });
@@ -842,6 +884,7 @@ function createRoutes(ctx) {
   app.patch(
     '/api/backups/:id',
     wrap(async (req, res) => {
+      requireBackupAccess(req.params.id, req.user);
       res.json({ backup: backups.setLock(req.params.id, !!(req.body || {}).locked, req.user) });
     })
   );
@@ -849,6 +892,7 @@ function createRoutes(ctx) {
   app.delete(
     '/api/backups/:id',
     wrap(async (req, res) => {
+      requireBackupAccess(req.params.id, req.user);
       await backups.remove(req.params.id, req.user);
       res.json({ ok: true });
     })
@@ -857,7 +901,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/backups/:id/download',
     wrap(async (req, res) => {
-      const row = backups.get(req.params.id);
+      const row = requireBackupAccess(req.params.id, req.user);
       if (!fs.existsSync(row.file)) return res.status(404).json({ error: 'File backup hilang.' });
       res.download(row.file, `${row.name}.tar.gz`);
     })
@@ -867,7 +911,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/schedules',
     wrap(async (req, res) => {
-      res.json({ schedules: schedules.list(req.query.app || null), kinds: schedules.KINDS });
+      res.json({ schedules: schedules.list(req.query.app || null, req.user), kinds: schedules.KINDS });
     })
   );
 
@@ -904,6 +948,7 @@ function createRoutes(ctx) {
   // ---------- Pengguna ----------
   app.get(
     '/api/users',
+    auth.requireAdmin,
     wrap(async (req, res) => {
       res.json({ users: auth.listUsers() });
     })
@@ -911,6 +956,7 @@ function createRoutes(ctx) {
 
   app.post(
     '/api/users',
+    auth.requireAdmin,
     wrap(async (req, res) => {
       const user = auth.createUser(req.body || {});
       audit.log({ userId: req.user.id, action: 'user.create', detail: user.username });
@@ -920,6 +966,7 @@ function createRoutes(ctx) {
 
   app.patch(
     '/api/users/:id',
+    auth.requireAdmin,
     wrap(async (req, res) => {
       const user = auth.updateUser(req.params.id, req.body || {});
       audit.log({ userId: req.user.id, action: 'user.update', detail: user.username });
@@ -929,7 +976,13 @@ function createRoutes(ctx) {
 
   app.delete(
     '/api/users/:id',
+    auth.requireAdmin,
     wrap(async (req, res) => {
+      // Hapus akun pembeli berarti menghapus semua aplikasinya (berhenti + file dibersihkan).
+      const owned = db.prepare('SELECT slug FROM apps WHERE owner_id = ?').all(req.params.id);
+      for (const a of owned) {
+        await apps.remove(a.slug, req.user).catch(() => {});
+      }
       auth.deleteUser(req.params.id, req.user.id);
       audit.log({ userId: req.user.id, action: 'user.delete', detail: req.params.id });
       res.json({ ok: true });
@@ -950,6 +1003,7 @@ function createRoutes(ctx) {
 
   app.patch(
     '/api/nodes/:id',
+    auth.requireAdmin,
     wrap(async (req, res) => {
       const node = db.prepare('SELECT * FROM nodes WHERE id = ?').get(req.params.id);
       if (!node) return res.status(404).json({ error: 'Node tidak ditemukan.' });
@@ -996,7 +1050,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/databases',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       const base = path.join(dataDir, 'apps', appData.slug);
       const out = [];
       const walk = (dir, depth) => {
@@ -1030,7 +1084,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/databases/query',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       const { file, sql } = req.body || {};
       if (!file || !sql) return res.status(400).json({ error: 'File dan SQL wajib diisi.' });
       const root = files.root(appData.slug);
@@ -1071,7 +1125,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/databases/schema',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug);
+      const appData = apps.requireApp(req.params.slug, req.user);
       const root = files.root(appData.slug);
       const target = safeJoin(root, String(req.query.file || ''));
       if (!/\.(db|sqlite|sqlite3)$/i.test(target) || !fs.existsSync(target)) {
@@ -1093,7 +1147,10 @@ function createRoutes(ctx) {
   app.get(
     '/api/audit',
     wrap(async (req, res) => {
-      res.json({ audit: audit.list({ appId: req.query.app || null, limit: Math.min(500, Number(req.query.limit) || 100) }) });
+      if (req.query.app && req.user.role !== 'admin' && !apps.getById(req.query.app, req.user)) {
+        return res.json({ audit: [] });
+      }
+      res.json({ audit: audit.list({ appId: req.query.app || null, limit: Math.min(500, Number(req.query.limit) || 100), user: req.user }) });
     })
   );
 
@@ -1105,7 +1162,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/ports',
     wrap(async (req, res) => {
-      const list = apps.list().map((a) => ({ slug: a.slug, name: a.name, port: a.port, public: a.public, running: a.running }));
+      const list = apps.list(req.user).map((a) => ({ slug: a.slug, name: a.name, port: a.port, public: a.public, running: a.running }));
       const suggested = [];
       for (let p = 3001; p <= 3020; p += 1) {
         if (!list.some((a) => a.port === p) && (await isPortFree(p))) suggested.push(p);
@@ -1120,13 +1177,13 @@ function createRoutes(ctx) {
       const q = String(req.query.q || '').toLowerCase().trim();
       if (!q) return res.json({ apps: [], files: [] });
       const appList = apps
-        .list()
+        .list(req.user)
         .filter((a) => a.name.toLowerCase().includes(q) || a.slug.includes(q))
         .slice(0, 8)
         .map((a) => ({ slug: a.slug, name: a.name, status: a.status, port: a.port }));
       let fileHits = [];
       const slug = req.query.app;
-      if (slug) {
+      if (slug && apps.get(slug, req.user)) {
         try {
           fileHits = files.search(slug, q, 15);
         } catch {}

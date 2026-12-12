@@ -5,9 +5,42 @@ const { spawn } = require('node:child_process');
 const { ensureDir, randomId, slugify, isPortFree, pickFreePort } = require('./util');
 const { getTemplate, TEMPLATES } = require('./templates');
 
-function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl }) {
+function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSetting }) {
   const appsDir = ensureDir(path.join(dataDir, 'apps'));
   const backupsDir = ensureDir(path.join(dataDir, 'backups'));
+
+  function settingInt(key, fallback) {
+    try {
+      const v = Number(getSetting ? getSetting(key, fallback) : fallback);
+      return Number.isFinite(v) && v > 0 ? Math.floor(v) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  // Admin melihat semua; operator hanya aplikasi miliknya (owner_id = id-nya).
+  // Tanpa konteks user (panggilan internal) dianggap tepercaya.
+  function canAccess(user, app) {
+    if (!app) return false;
+    if (!user || user.role === 'admin') return true;
+    return !!app.owner_id && app.owner_id === user.id;
+  }
+
+  function ownerRowOf(app) {
+    if (!app?.owner_id) return null;
+    return db.prepare('SELECT id, username, name, role FROM users WHERE id = ?').get(app.owner_id) || null;
+  }
+
+  function assertQuotaForOwner(owner) {
+    if (!owner || owner.role === 'admin') return;
+    const max = settingInt('max_apps_per_user', 5);
+    const count = db.prepare('SELECT COUNT(*) AS n FROM apps WHERE owner_id = ?').get(owner.id).n;
+    if (count >= max) {
+      const err = new Error(`Kuota server untuk akun ini sudah mencapai batas maksimal ${max} aplikasi.`);
+      err.status = 403;
+      throw err;
+    }
+  }
 
   function usedPorts(exceptSlug) {
     return new Set(
@@ -33,8 +66,11 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl }) {
       .prepare('SELECT COUNT(*) AS n FROM backups WHERE app_id = ?')
       .get(app.id).n;
     const runtime = runtimes.installedVersion(app.node_version);
+    const owner = ownerRowOf(app);
     return {
       ...app,
+      owner,
+      owner_username: owner ? owner.username : null,
       auto_start: !!app.auto_start,
       auto_restart: !!app.auto_restart,
       public: !!app.public,
@@ -53,16 +89,30 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl }) {
     };
   }
 
-  function list() {
-    return db.prepare('SELECT * FROM apps ORDER BY created_at ASC').all().map(decorate);
+  function list(user = null) {
+    const rows =
+      !user || user.role === 'admin'
+        ? db.prepare('SELECT * FROM apps ORDER BY created_at ASC').all()
+        : db.prepare('SELECT * FROM apps WHERE owner_id = ? ORDER BY created_at ASC').all(user.id);
+    return rows.map(decorate);
   }
 
-  function get(slug) {
-    return decorate(db.prepare('SELECT * FROM apps WHERE slug = ?').get(slug));
+  function get(slug, user = null) {
+    const app = decorate(db.prepare('SELECT * FROM apps WHERE slug = ?').get(slug));
+    if (!app) return null;
+    if (user && !canAccess(user, app)) return null;
+    return app;
   }
 
-  function requireApp(slug) {
-    const app = get(slug);
+  function getById(id, user = null) {
+    const app = decorate(db.prepare('SELECT * FROM apps WHERE id = ?').get(id));
+    if (!app) return null;
+    if (user && !canAccess(user, app)) return null;
+    return app;
+  }
+
+  function requireApp(slug, user = null) {
+    const app = get(slug, user);
     if (!app) {
       const err = new Error('Aplikasi tidak ditemukan.');
       err.status = 404;
@@ -123,6 +173,23 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl }) {
     const packageManager = ['npm', 'pnpm', 'yarn'].includes(input.package_manager)
       ? input.package_manager
       : 'npm';
+    // Pemilik aplikasi: pembuatnya, kecuali admin yang menunjuk pemilik lain.
+    let ownerId = user?.id || null;
+    let ownerRow = ownerId ? db.prepare('SELECT * FROM users WHERE id = ?').get(ownerId) : null;
+    if (user?.role === 'admin' && input.owner_id) {
+      ownerRow = db.prepare('SELECT * FROM users WHERE id = ?').get(input.owner_id) || null;
+      if (!ownerRow) {
+        const err = new Error('Pemilik aplikasi tidak ditemukan.');
+        err.status = 400;
+        throw err;
+      }
+      ownerId = ownerRow.id;
+    }
+    if (!ownerId) {
+      ownerRow = db.prepare("SELECT * FROM users WHERE role = 'admin' ORDER BY created_at ASC LIMIT 1").get() || null;
+      ownerId = ownerRow ? ownerRow.id : null;
+    }
+    assertQuotaForOwner(ownerRow);
     const port = await choosePort(input.port);
     const slug = await uniqueSlug(name);
     const root = path.join(appsDir, slug);
@@ -146,8 +213,8 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl }) {
     const now = new Date().toISOString();
     const id = randomId();
     db.prepare(
-      `INSERT INTO apps (id, slug, name, template, node_version, package_manager, main_file, start_command, port, env, auto_start, auto_restart, public, node_id, cpu_limit, mem_limit, disk_limit, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO apps (id, slug, name, template, node_version, package_manager, main_file, start_command, port, env, auto_start, auto_restart, public, node_id, owner_id, cpu_limit, mem_limit, disk_limit, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       slug,
@@ -163,6 +230,7 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl }) {
       input.auto_restart === false ? 0 : 1,
       input.public === false ? 0 : 1,
       'local',
+      ownerId,
       1,
       Number(input.mem_limit) || 1024,
       Number(input.disk_limit) || 5120,
@@ -170,7 +238,7 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl }) {
       now
     );
     audit.log({ appId: id, userId: user?.id, action: 'app.create', detail: `${name} · ${template.label}` });
-    const app = get(slug);
+    const app = get(slug, user);
 
     // Siapkan runtime + dependency + jalankan di latar belakang.
     if (input.install !== false || input.start !== false) {
@@ -194,7 +262,7 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl }) {
   }
 
   function update(slug, patch, user) {
-    const app = requireApp(slug);
+    const app = requireApp(slug, user);
     const fields = [];
     const values = [];
     const map = {
@@ -210,6 +278,22 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl }) {
       cpu_limit: (v) => Math.max(1, Number(v) || 1),
       mem_limit: (v) => Math.max(64, Number(v) || 1024),
       disk_limit: (v) => Math.max(64, Number(v) || 5120),
+      owner_id: (v) => {
+        if (user?.role !== 'admin') {
+          const err = new Error('Hanya administrator yang dapat memindahkan kepemilikan aplikasi.');
+          err.status = 403;
+          throw err;
+        }
+        if (!v) return app.owner_id || null;
+        const target = db.prepare('SELECT * FROM users WHERE id = ?').get(v);
+        if (!target) {
+          const err = new Error('Pemilik aplikasi tidak ditemukan.');
+          err.status = 400;
+          throw err;
+        }
+        if (target.id !== app.owner_id) assertQuotaForOwner(target);
+        return target.id;
+      },
     };
     for (const [key, fn] of Object.entries(map)) {
       if (patch[key] !== undefined) {
@@ -227,11 +311,11 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl }) {
     values.push(app.id);
     db.prepare(`UPDATE apps SET ${fields.join(', ')} WHERE id = ?`).run(...values);
     audit.log({ appId: app.id, userId: user?.id, action: 'app.update', detail: app.name });
-    return get(slug);
+    return get(slug, user);
   }
 
   function install(slug, user) {
-    const app = requireApp(slug);
+    const app = requireApp(slug, user);
     return new Promise(async (resolve, reject) => {
       let runtime;
       try {
@@ -270,7 +354,7 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl }) {
   }
 
   async function remove(slug, user) {
-    const app = requireApp(slug);
+    const app = requireApp(slug, user);
     await manager.stop(slug, { force: true }).catch(() => {});
     manager.forget(slug);
     db.prepare('DELETE FROM apps WHERE id = ?').run(app.id);
@@ -281,7 +365,7 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl }) {
     audit.log({ userId: user?.id, action: 'app.delete', detail: app.name });
   }
 
-  return { list, get, requireApp, create, update, install, remove, choosePort, TEMPLATES, appsDir, backupsDir };
+  return { list, get, getById, requireApp, canAccess, create, update, install, remove, choosePort, TEMPLATES, appsDir, backupsDir };
 }
 
 module.exports = { createApps };

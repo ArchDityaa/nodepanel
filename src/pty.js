@@ -152,7 +152,7 @@ function createPtyManager({ db, dataDir, runtimes, audit }) {
     }
 
     const app = db.prepare('SELECT * FROM apps WHERE slug = ?').get(String(slug));
-    if (!app) {
+    if (!app || (user.role !== 'admin' && app.owner_id !== user.id)) {
       const err = new Error('Aplikasi tidak ditemukan.');
       err.status = 404;
       throw err;
@@ -560,6 +560,15 @@ function createPtyManager({ db, dataDir, runtimes, audit }) {
       : null;
   sweeper?.unref?.();
 
+  function closeUserSessions(userId) {
+    for (const s of sessions.values()) {
+      if (s.userId !== userId) continue;
+      try {
+        s.kill();
+      } catch {}
+    }
+  }
+
   function shutdown() {
     if (sweeper) clearInterval(sweeper);
     for (const s of sessions.values()) {
@@ -569,7 +578,7 @@ function createPtyManager({ db, dataDir, runtimes, audit }) {
     }
   }
 
-  return { info, resolveContext, open, shutdown, sessions };
+  return { info, resolveContext, open, shutdown, closeUserSessions, sessions };
 }
 
 module.exports = { createPtyManager };

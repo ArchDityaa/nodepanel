@@ -36,15 +36,68 @@ ensureDir(path.join(DATA_DIR, 'backups'));
 const { db, getSetting, setSetting, allSettings } = openDb(DATA_DIR);
 
 let wss = null;
+
+// --- Visibilitas per pemilik untuk broadcast WebSocket ---
+function visibleSlugs(user) {
+  if (!user) return new Set();
+  if (user.role === 'admin') return null; // semua
+  return new Set(db.prepare('SELECT slug FROM apps WHERE owner_id = ?').all(user.id).map((r) => r.slug));
+}
+function canSeeSlug(user, slug) {
+  if (!user || !slug) return false;
+  if (user.role === 'admin') return true;
+  const row = db.prepare('SELECT owner_id FROM apps WHERE slug = ?').get(slug);
+  return !!row && row.owner_id === user.id;
+}
+function pickBySlugs(obj, slugs) {
+  if (!slugs) return obj || {};
+  const out = {};
+  for (const k of Object.keys(obj || {})) if (slugs.has(k)) out[k] = obj[k];
+  return out;
+}
+function scopedSnapshot(user, snapshot) {
+  const slugs = visibleSlugs(user);
+  if (!slugs) return snapshot;
+  return { ...snapshot, apps: pickBySlugs(snapshot.apps, slugs), history: pickBySlugs(snapshot.history, slugs) };
+}
+function eventForUser(event, user) {
+  if (!user) return null;
+  if (user.role === 'admin') return event;
+  switch (event.type) {
+    case 'log':
+    case 'import':
+      return canSeeSlug(user, event.slug) ? event : null;
+    case 'app-status':
+      return canSeeSlug(user, event.app?.slug) ? event : null;
+    case 'audit': {
+      const appId = event.entry?.app_id;
+      if (!appId) return null;
+      const row = db.prepare('SELECT owner_id FROM apps WHERE id = ?').get(appId);
+      return row && row.owner_id === user.id ? event : null;
+    }
+    case 'schedule-run': {
+      const row = db
+        .prepare('SELECT a.owner_id AS owner_id FROM schedules s JOIN apps a ON a.id = s.app_id WHERE s.id = ?')
+        .get(event.id);
+      return row && row.owner_id === user.id ? event : null;
+    }
+    case 'stats': {
+      const slugs = visibleSlugs(user);
+      return { ...event, apps: pickBySlugs(event.apps, slugs), sample: pickBySlugs(event.sample, slugs) };
+    }
+    default:
+      return event;
+  }
+}
 function broadcast(event) {
   if (!wss) return;
-  const payload = JSON.stringify(event);
   for (const client of wss.clients) {
-    if (client.readyState === 1) {
-      try {
-        client.send(payload);
-      } catch {}
-    }
+    if (client.readyState !== 1) continue;
+    const ev = eventForUser(event, client.panelUser);
+    if (!ev) continue;
+    try {
+      client.send(JSON.stringify(ev));
+    } catch {}
   }
 }
 
@@ -64,6 +117,7 @@ const manager = createProcessManager({
   runtimes,
   broadcast,
   audit,
+  getSetting,
 });
 const stats = createStats({ db, dataDir: DATA_DIR, manager, broadcast });
 const apps = createApps({
@@ -73,6 +127,7 @@ const apps = createApps({
   runtimes,
   audit,
   getTunnelUrl: () => tunnel.getUrl(),
+  getSetting,
 });
 const files = createFiles({ appsDir: path.join(DATA_DIR, 'apps') });
 const backups = createBackups({ db, dataDir: DATA_DIR, manager, audit, getSetting });
@@ -80,6 +135,67 @@ const schedules = createSchedules({ db, manager, backups, audit, getSetting, bro
 const auth = createAuth(db);
 const proxy = createProxy({ db, auth });
 const ptyManager = createPtyManager({ db, dataDir: DATA_DIR, runtimes, audit });
+
+// --- Masa aktif pembeli: suspend saat habis, purge aplikasi setelah masa tenggang ---
+const DAY_MS = 86400000;
+let enforcingAccounts = false;
+async function enforceAccountLimits() {
+  if (enforcingAccounts) return;
+  enforcingAccounts = true;
+  try {
+    const now = Date.now();
+    const graceMs = (Number(getSetting('grace_period_days', 7)) || 7) * DAY_MS;
+    const expired = db
+      .prepare("SELECT * FROM users WHERE role != 'admin' AND expires_at IS NOT NULL AND expires_at < ?")
+      .all(now);
+    for (const user of expired) {
+      if (!user.suspended_at) {
+        db.prepare('UPDATE users SET suspended_at = ? WHERE id = ?').run(now, user.id);
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+        try {
+          ptyManager.closeUserSessions(user.id);
+        } catch {}
+        const owned = db.prepare('SELECT slug FROM apps WHERE owner_id = ?').all(user.id);
+        for (const a of owned) {
+          try {
+            manager.append(a.slug, '[daemon] Masa aktif pemilik telah habis. Aplikasi dihentikan.', 'daemon');
+          } catch {}
+          await manager.stop(a.slug).catch(() => {});
+        }
+        audit.log({
+          userId: user.id,
+          action: 'account.suspend',
+          detail: `Masa aktif habis ${new Date(Number(user.expires_at)).toISOString()}`,
+        });
+        broadcast({ type: 'apps-changed' });
+      }
+      if (!user.purged_at && now > Number(user.expires_at) + graceMs) {
+        const adminRow =
+          db.prepare("SELECT id, username, name, role FROM users WHERE role = 'admin' ORDER BY created_at ASC LIMIT 1").get() ||
+          { id: user.id, role: 'admin' };
+        const owned = db.prepare('SELECT slug FROM apps WHERE owner_id = ?').all(user.id);
+        for (const a of owned) {
+          await apps.remove(a.slug, adminRow).catch(() => {});
+        }
+        db.prepare('UPDATE users SET purged_at = ? WHERE id = ?').run(now, user.id);
+        audit.log({
+          userId: adminRow.id,
+          action: 'account.purge',
+          detail: `Data aplikasi ${user.username} dihapus setelah masa tenggang berakhir`,
+        });
+        broadcast({ type: 'apps-changed' });
+      }
+    }
+  } catch (err) {
+    console.error('[expiry]', err.message);
+  } finally {
+    enforcingAccounts = false;
+  }
+}
+const accountTimer = setInterval(() => {
+  enforceAccountLimits().catch(() => {});
+}, 20000);
+accountTimer.unref?.();
 
 function publicSettings() {
   const all = allSettings();
@@ -243,7 +359,10 @@ server.on('upgrade', (req, socket, head) => {
     socket.destroy();
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    ws.panelUser = user;
+    wss.emit('connection', ws, req);
+  });
 });
 
 ptyWss.on('connection', (ws, _req, opts) => {
@@ -358,9 +477,9 @@ wss.on('connection', (ws) => {
   });
   const hello = {
     type: 'hello',
-    apps: manager.allStatus(),
+    apps: pickBySlugs(manager.allStatus(), visibleSlugs(ws.panelUser)),
     tunnel: tunnel.publicState(),
-    stats: stats.snapshot(),
+    stats: scopedSnapshot(ws.panelUser, stats.snapshot()),
     at: Date.now(),
   };
   try {
@@ -389,6 +508,7 @@ function gracefulExit(code = 0) {
   console.log('\n[panel] Menghentikan panel…');
   try {
     clearInterval(heartbeat);
+    clearInterval(accountTimer);
     stats.stop();
     schedules.stop();
     tunnel.stop();
@@ -425,7 +545,10 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('');
   stats.start();
   schedules.start();
-  manager.startAll().catch((err) => console.error('[boot]', err.message));
+  (async () => {
+    await enforceAccountLimits();
+    await manager.startAll();
+  })().catch((err) => console.error('[boot]', err.message));
   tunnel.autoStart();
 });
 

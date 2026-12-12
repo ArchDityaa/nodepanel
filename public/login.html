@@ -7,9 +7,45 @@
   <meta name="color-scheme" content="light">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23504B38'/%3E%3Cpath d='M12 4l7 4v8l-7 4-7-4V8z' fill='none' stroke='%23F8F3D9' stroke-width='1.6'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/css/fonts.css">
-  <link rel="stylesheet" href="/css/app.css?v=2">
+  <link rel="stylesheet" href="/css/app.css?v=7">
+  <link rel="stylesheet" href="/css/intro.css?v=1">
+  <script>
+    // Intro hanya pada kunjungan pertama per browser (atau bila dipaksa ?intro=1).
+    (function () {
+      try {
+        var q = new URLSearchParams(location.search);
+        var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var seen = false;
+        try { seen = !!localStorage.getItem('nodepanel:intro-v1'); } catch (e) {}
+        var play = q.get('intro') === '1' ? true : q.get('intro') === '0' ? false : (!seen && !reduced);
+        if (reduced) play = false;
+        window.__npIntroPlay = play;
+        if (play) document.documentElement.classList.add('intro-play');
+      } catch (e) { window.__npIntroPlay = false; }
+    })();
+  </script>
 </head>
 <body>
+  <div class="intro" id="intro">
+    <div class="intro-core" aria-hidden="true">
+      <svg class="intro-logo" viewBox="0 0 24 24" aria-hidden="true">
+        <path class="intro-draw" pathLength="100" d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"></path>
+        <path class="intro-draw" pathLength="100" style="--d:.35s" d="M12 8v8"></path>
+        <path class="intro-draw" pathLength="100" style="--d:.5s" d="M8.5 10l7 4"></path>
+        <circle class="intro-node" style="--i:0" cx="12" cy="3" r="1"></circle>
+        <circle class="intro-node" style="--i:1" cx="20" cy="7.5" r="1"></circle>
+        <circle class="intro-node" style="--i:2" cx="20" cy="16.5" r="1"></circle>
+        <circle class="intro-node" style="--i:3" cx="12" cy="21" r="1"></circle>
+        <circle class="intro-node" style="--i:4" cx="4" cy="16.5" r="1"></circle>
+        <circle class="intro-node" style="--i:5" cx="4" cy="7.5" r="1"></circle>
+      </svg>
+      <div class="intro-word"><span style="--i:0">N</span><span style="--i:1">o</span><span style="--i:2">d</span><span style="--i:3">e</span><span style="--i:4">P</span><span style="--i:5">a</span><span style="--i:6">n</span><span style="--i:7">e</span><span style="--i:8">l</span></div>
+      <p class="intro-tag">KONSOL HOSTING NODE.JS</p>
+      <div class="intro-rail"><i></i></div>
+      <p class="intro-status"><span class="intro-status-dot"></span><span id="introStatus">memuat runtime</span></p>
+    </div>
+    <button class="intro-skip" id="introSkip" type="button" disabled aria-label="Lewati animasi intro">Lewati <span aria-hidden="true">→</span></button>
+  </div>
   <main class="login-page">
     <div class="login-card">
       <div class="login-brand">
@@ -20,7 +56,7 @@
       <p class="lead">Konsol server dan hosting Node.js. Kelola proses, file, backup, dan jadwal dari satu tempat.</p>
       <div class="login-err" id="err" style="display:none"></div>
       <form id="loginForm" autocomplete="on">
-        <label class="login-field fld"><span class="fl">Nama pengguna</span><input class="in" id="username" name="username" autocomplete="username" required autofocus></label>
+        <label class="login-field fld"><span class="fl">Nama pengguna</span><input class="in" id="username" name="username" autocomplete="username" required></label>
         <label class="login-field fld"><span class="fl">Kata sandi</span><input class="in" id="password" name="password" type="password" autocomplete="current-password" required></label>
         <button class="btn dk" id="submit" type="submit" style="width:100%">Masuk</button>
       </form>
@@ -30,6 +66,7 @@
       </div>
     </div>
   </main>
+  <noscript><style>.intro{display:none!important}</style></noscript>
   <script>
     const form = document.getElementById('loginForm');
     const err = document.getElementById('err');
@@ -37,6 +74,61 @@
     if (['localhost', '127.0.0.1', '::1'].includes(location.hostname)) {
       document.getElementById('hint').textContent = 'Akun awal: admin / admin';
     }
+
+    // ===== Intro "Gerbang Konsol" (3 detik, hanya kunjungan pertama per browser) =====
+    const introEl = document.getElementById('intro');
+    const skipBtn = document.getElementById('introSkip');
+    const statusEl = document.getElementById('introStatus');
+    const mainEl = document.querySelector('.login-page');
+    const usernameEl = document.getElementById('username');
+    const passwordEl = document.getElementById('password');
+    const lockFields = [usernameEl, passwordEl, btn];
+    let introTimers = [];
+    let introDone = false;
+
+    function setFormLocked(lock) {
+      if (mainEl) {
+        try { mainEl.inert = lock; } catch (e) {}
+      }
+      lockFields.forEach(function (f) { if (f) f.disabled = lock; });
+    }
+    function finishIntro(skipped) {
+      if (introDone || !introEl) return;
+      introDone = true;
+      introTimers.forEach(clearTimeout);
+      introTimers = [];
+      introEl.classList.add('is-leaving');
+      if (skipped) introEl.classList.add('is-skipping');
+      document.documentElement.classList.add('intro-done');
+      setFormLocked(false);
+      try { localStorage.setItem('nodepanel:intro-v1', String(Date.now())); } catch (e) {}
+      setTimeout(function () {
+        try { usernameEl.focus({ preventScroll: true }); } catch (e) {}
+      }, 60);
+      setTimeout(function () {
+        document.documentElement.classList.remove('intro-play', 'intro-done');
+        if (introEl.parentNode) introEl.remove();
+      }, skipped ? 420 : 700);
+    }
+    if (window.__npIntroPlay && introEl) {
+      setFormLocked(true);
+      const later = function (fn, ms) { introTimers.push(setTimeout(fn, ms)); };
+      later(function () { if (skipBtn) skipBtn.disabled = false; }, 550);
+      later(function () { if (statusEl) statusEl.textContent = 'menyiapkan konsol'; }, 1550);
+      later(function () { if (statusEl) statusEl.textContent = 'siap masuk'; }, 2150);
+      later(function () { introEl.classList.add('is-leaving'); }, 2450);
+      later(function () { finishIntro(false); }, 3000);
+      later(function () { finishIntro(false); }, 3800); // pengaman bila timer utama terlewat
+      introEl.addEventListener('pointerdown', function () { finishIntro(true); });
+      if (skipBtn) skipBtn.addEventListener('click', function () { finishIntro(true); });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') finishIntro(true);
+      });
+    } else {
+      if (introEl) introEl.remove();
+      try { usernameEl.focus({ preventScroll: true }); } catch (e) {}
+    }
+
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
       err.style.display = 'none';

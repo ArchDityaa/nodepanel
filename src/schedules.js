@@ -20,14 +20,47 @@ function createSchedules({ db, manager, backups, audit, getSetting, broadcast })
     return db.prepare('SELECT * FROM apps WHERE id = ?').get(appId);
   }
 
-  function list(appId = null) {
-    const rows = appId
-      ? db.prepare('SELECT * FROM schedules WHERE app_id = ? ORDER BY created_at ASC').all(appId)
-      : db
-          .prepare(
-            'SELECT s.*, a.name AS app_name, a.slug AS app_slug FROM schedules s JOIN apps a ON a.id = s.app_id ORDER BY s.created_at ASC'
-          )
-          .all();
+  function canAccess(user, app) {
+    if (!app) return false;
+    if (!user || user.role === 'admin') return true;
+    return !!app.owner_id && app.owner_id === user.id;
+  }
+
+  function assertAccess(user, app) {
+    if (app && user && !canAccess(user, app)) {
+      const err = new Error('Aplikasi tidak ditemukan.');
+      err.status = 404;
+      throw err;
+    }
+  }
+
+  function ownerExpired(app) {
+    if (!app?.owner_id) return false;
+    const u = db.prepare('SELECT role, expires_at FROM users WHERE id = ?').get(app.owner_id);
+    return !!(u && u.role !== 'admin' && u.expires_at && Number(u.expires_at) < Date.now());
+  }
+
+  function list(appId = null, user = null) {
+    let rows;
+    if (appId) {
+      if (user && user.role !== 'admin') {
+        const app = loadApp(appId);
+        if (!canAccess(user, app)) return [];
+      }
+      rows = db.prepare('SELECT * FROM schedules WHERE app_id = ? ORDER BY created_at ASC').all(appId);
+    } else if (user && user.role !== 'admin') {
+      rows = db
+        .prepare(
+          'SELECT s.*, a.name AS app_name, a.slug AS app_slug FROM schedules s JOIN apps a ON a.id = s.app_id WHERE a.owner_id = ? ORDER BY s.created_at ASC'
+        )
+        .all(user.id);
+    } else {
+      rows = db
+        .prepare(
+          'SELECT s.*, a.name AS app_name, a.slug AS app_slug FROM schedules s JOIN apps a ON a.id = s.app_id ORDER BY s.created_at ASC'
+        )
+        .all();
+    }
     return rows.map((r) => ({ ...r, enabled: !!r.enabled }));
   }
 
@@ -36,9 +69,12 @@ function createSchedules({ db, manager, backups, audit, getSetting, broadcast })
     if (!row) throw new Error('Jadwal tidak ditemukan.');
     const app = loadApp(row.app_id);
     if (!app) throw new Error('Aplikasi tidak ditemukan.');
+    assertAccess(user, app);
     let status = 'ok';
     try {
-      switch (row.kind) {
+      if (ownerExpired(app)) {
+        status = 'skipped: masa aktif pemilik habis';
+      } else switch (row.kind) {
         case 'restart':
           manager.append(app.slug, `[daemon] Jadwal "${row.name}" menjalankan restart…`, 'daemon');
           await manager.restart(app.slug);
@@ -119,6 +155,7 @@ function createSchedules({ db, manager, backups, audit, getSetting, broadcast })
       err.status = 404;
       throw err;
     }
+    assertAccess(user, app);
     if (!KINDS[kind]) {
       const err = new Error('Jenis jadwal tidak dikenal.');
       err.status = 400;
@@ -160,6 +197,7 @@ function createSchedules({ db, manager, backups, audit, getSetting, broadcast })
       err.status = 404;
       throw err;
     }
+    assertAccess(user, loadApp(row.app_id));
     const name = patch.name !== undefined ? String(patch.name).trim() : row.name;
     const expr = patch.cron !== undefined ? String(patch.cron).trim() : row.cron;
     if (!cron.validate(expr)) {
@@ -185,6 +223,7 @@ function createSchedules({ db, manager, backups, audit, getSetting, broadcast })
   function remove(id, user) {
     const row = db.prepare('SELECT * FROM schedules WHERE id = ?').get(id);
     if (!row) return;
+    assertAccess(user, loadApp(row.app_id));
     if (jobs.has(id)) {
       jobs.get(id).stop();
       jobs.delete(id);

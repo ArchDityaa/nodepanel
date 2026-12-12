@@ -192,9 +192,9 @@ export async function mount(root) {
                     const type = String(a.action || '').split('.')[1] || '';
                     return `<tr>
                       <td><div class="namecell"><span style="width:30px;height:30px;border-radius:8px;background:#F8F3D9;border:1px solid #B9B28A;display:grid;place-items:center;flex:none">${icon(ACTION_ICON[type] || 'activity')}</span><span><b style="font-weight:600">${esc(actionLabel(a.action))}</b><br><small class="muted mono">${esc(a.action)}</small></span></div></td>
-                      <td class="muted" style="max-width:340px"><span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.detail || '—')}</span></td>
-                      <td class="nowrap">${esc(a.user_name || 'sistem')}</td>
-                      <td class="muted nowrap" title="${esc(fmtDateTime(a.created_at))}">${timeAgo(a.created_at)}</td>
+                      <td class="muted" style="max-width:340px" data-label="Detail"><span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.detail || '—')}</span></td>
+                      <td class="nowrap" data-label="Pengguna">${esc(a.user_name || 'sistem')}</td>
+                      <td class="muted nowrap" data-label="Waktu" title="${esc(fmtDateTime(a.created_at))}">${timeAgo(a.created_at)}</td>
                     </tr>`;
                   })
                   .join('')}</tbody>

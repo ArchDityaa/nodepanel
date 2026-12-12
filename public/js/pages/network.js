@@ -77,10 +77,10 @@ export async function mount(root) {
                     const url = base ? `${base}/s/${p.slug}/` : '';
                     return `<tr>
                       <td><div class="namecell">${icon('hexagon')}<span>${esc(p.name)}</span></div></td>
-                      <td class="mono">${p.port}</td>
-                      <td>${statusTag(p.running ? 'running' : 'stopped')}</td>
-                      <td><button class="tg ${p.public ? 'on' : ''}" role="switch" aria-checked="${p.public ? 'true' : 'false'}" data-public="${esc(p.slug)}" aria-label="Akses publik ${esc(p.name)}"><i></i></button></td>
-                      <td class="mono tiny">${p.public ? (url ? esc(url.replace(/^https?:\/\//, '')) : 'menunggu tunnel') : `<span class="muted">localhost:${p.port}</span>`}</td>
+                      <td class="mono" data-label="Port">${p.port}</td>
+                      <td data-label="Status">${statusTag(p.running ? 'running' : 'stopped')}</td>
+                      <td data-label="Publik"><button class="tg ${p.public ? 'on' : ''}" role="switch" aria-checked="${p.public ? 'true' : 'false'}" data-public="${esc(p.slug)}" aria-label="Akses publik ${esc(p.name)}"><i></i></button></td>
+                      <td class="mono tiny" data-label="Alamat">${p.public ? (url ? esc(url.replace(/^https?:\/\//, '')) : 'menunggu tunnel') : `<span class="muted">localhost:${p.port}</span>`}</td>
                       <td class="right-align nowrap">
                         ${p.public && url ? `<button class="ib" style="width:34px;height:34px" data-copy="${esc(url)}" title="Salin" aria-label="Salin">${icon('copy')}</button><button class="ib" style="width:34px;height:34px" data-open="${esc(url)}" title="Buka" aria-label="Buka">${icon('external')}</button>` : ''}
                       </td>

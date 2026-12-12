@@ -92,11 +92,11 @@ export async function mount(root) {
                     return `<tr>
                       <td><div class="namecell"><span style="width:30px;height:30px;border-radius:8px;background:#F8F3D9;border:1px solid #B9B28A;display:grid;place-items:center;flex:none">${icon(a.template === 'discord-bot' ? 'bot' : a.template === 'telegram-bot' ? 'send' : a.template === 'express-api' ? 'api' : 'code')}</span>
                         <span><b style="font-weight:600">${esc(a.name)}</b><br><small class="muted mono">/s/${esc(a.slug)}/</small></span></div></td>
-                      <td>${statusTag(a.status)}</td>
-                      <td class="muted nowrap">${esc(a.template_short)}</td>
-                      <td class="mono">${a.port}</td>
-                      <td class="nowrap">${fmtBytes(s.mem || 0)}</td>
-                      <td class="muted nowrap">${a.running ? fmtUptime(s.uptime || 0) : '—'}</td>
+                      <td data-label="Status">${statusTag(a.status)}</td>
+                      <td class="muted nowrap" data-label="Template">${esc(a.template_short)}</td>
+                      <td class="mono" data-label="Port">${a.port}</td>
+                      <td class="nowrap" data-label="Memori">${fmtBytes(s.mem || 0)}</td>
+                      <td class="muted nowrap" data-label="Uptime">${a.running ? fmtUptime(s.uptime || 0) : '—'}</td>
                       <td class="right-align nowrap">
                         <button class="ib" style="width:34px;height:34px" data-open="${esc(a.slug)}" title="Buka konsol" aria-label="Buka konsol">${icon('terminal')}</button>
                         ${

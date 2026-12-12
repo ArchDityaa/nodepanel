@@ -89,9 +89,9 @@ function createStats({ db, dataDir, manager, broadcast }) {
   let timer = null;
   let sampling = false;
 
-  async function diskUsage(slug) {
+  async function diskUsage(slug, force = false) {
     const cached = diskCache.get(slug);
-    if (cached && Date.now() - cached.at < 15000) return cached.bytes;
+    if (!force && cached && Date.now() - cached.at < 15000) return cached.bytes;
     const dir = path.join(dataDir, 'apps', slug);
     const bytes = await new Promise((resolve) => {
       execFile('du', ['-sb', dir], { timeout: 15000 }, (err, stdout) => {
@@ -138,12 +138,32 @@ function createStats({ db, dataDir, manager, broadcast }) {
       for (const app of apps) {
         const st = manager.states.get(app.slug);
         const running = st && st.child && st.pid;
-        const disk = diskBySlug[app.slug] || 0;
+        let disk = diskBySlug[app.slug] || 0;
         if (!running) {
           const entry = { cpu: 0, mem: 0, disk, uptime: 0, pid: null, status: st?.status || 'stopped' };
           out[app.slug] = entry;
           push(app.slug, now, 0, 0, disk);
           // Tetap kirim sampel agar grafik client ikut turun ke nol saat berhenti.
+          updates[app.slug] = { t: now, cpu: 0, mem: 0, disk };
+          continue;
+        }
+        // Kuota disk per aplikasi (kolom disk_limit, satuan MiB): hentikan bila terlampaui.
+        // Nilai dari cache bisa basi (mis. file baru saja dihapus) — verifikasi dengan
+        // pengukuran segar sebelum menghentikan aplikasi agar restart tidak terbunuh ulang.
+        const diskLimitBytes = Number(app.disk_limit) > 0 ? Number(app.disk_limit) * 1024 * 1024 : 0;
+        if (diskLimitBytes && disk > diskLimitBytes) {
+          disk = await diskUsage(app.slug, true).catch(() => disk);
+        }
+        if (diskLimitBytes && disk > diskLimitBytes) {
+          manager.append(
+            app.slug,
+            `[daemon] Kuota disk terlampaui (${(disk / 1048576).toFixed(0)} MiB > ${app.disk_limit} MiB). Aplikasi dihentikan.`,
+            'daemon'
+          );
+          manager.stop(app.slug).catch(() => {});
+          const entry = { cpu: 0, mem: 0, disk, uptime: 0, pid: null, status: 'stopped' };
+          out[app.slug] = entry;
+          push(app.slug, now, 0, 0, disk);
           updates[app.slug] = { t: now, cpu: 0, mem: 0, disk };
           continue;
         }

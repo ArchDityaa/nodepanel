@@ -62,6 +62,8 @@ export const ICONS = {
   sort: '<path d="M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4"/>',
   eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 8h.01"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  wrap: '<path d="M4 6h13M4 12h10M4 18h16M14 14l4 4-4 4"/>',
 };
 
 export function icon(name, extra = '') {

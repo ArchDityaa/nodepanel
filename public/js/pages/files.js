@@ -59,8 +59,8 @@ export async function mount(root) {
         const isArchive = !isDir && ARCHIVE_RE.test(f.name);
         return `<tr>
           <td><div class="namecell">${icon(isDir ? 'folder' : isArchive ? 'archive' : 'file')}<button data-open="${esc(path)}" data-type="${f.type}" style="background:none;border:0;padding:0;text-align:left;font-weight:500;color:inherit">${esc(f.name)}</button></div></td>
-          <td class="muted nowrap">${isDir ? '—' : fmtBytes(f.size)}</td>
-          <td class="muted nowrap">${fmtDate(f.mtime)}</td>
+          <td class="muted nowrap" data-label="Ukuran">${isDir ? '—' : fmtBytes(f.size)}</td>
+          <td class="muted nowrap" data-label="Diubah">${fmtDate(f.mtime)}</td>
           <td class="right-align nowrap">
             ${isDir ? `<button class="ib" style="width:34px;height:34px" data-open="${esc(path)}" data-type="dir" title="Buka" aria-label="Buka">${icon('folder')}</button>` : `<button class="ib" style="width:34px;height:34px" data-edit="${esc(path)}" title="Edit" aria-label="Edit">${icon('edit')}</button>`}
             ${isArchive ? `<button class="ib" style="width:34px;height:34px" data-extract="${esc(path)}" data-name="${esc(f.name)}" title="Ekstrak" aria-label="Ekstrak">${icon('archive')}</button>` : ''}

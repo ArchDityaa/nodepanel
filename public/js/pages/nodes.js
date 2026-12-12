@@ -90,9 +90,9 @@ export async function mount(root) {
               const inst = installed.find((x) => String(x).startsWith(`${v}.`));
               return `<tr>
                 <td><div class="namecell">${icon('hexagon')}<b style="font-weight:600">Node.js ${v} LTS</b></div></td>
-                <td>${inst ? '<span class="tag on">Siap</span>' : '<span class="tag off">Belum</span>'}</td>
-                <td class="muted">linux-x64</td>
-                <td class="mono muted">${inst ? esc(inst) : '—'}</td>
+                <td data-label="Status">${inst ? '<span class="tag on">Siap</span>' : '<span class="tag off">Belum</span>'}</td>
+                <td class="muted" data-label="Arsitektur">linux-x64</td>
+                <td class="mono muted" data-label="Terpasang">${inst ? esc(inst) : '—'}</td>
                 <td class="right-align">${
                   inst
                     ? `<button class="btn bs" disabled>Terpasang</button>`

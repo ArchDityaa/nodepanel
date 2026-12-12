@@ -15,7 +15,10 @@ function openDb(dataDir) {
       name TEXT NOT NULL,
       password TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'admin',
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      expires_at INTEGER,
+      suspended_at INTEGER,
+      purged_at INTEGER
     );
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
@@ -50,6 +53,7 @@ function openDb(dataDir) {
       auto_restart INTEGER NOT NULL DEFAULT 1,
       public INTEGER NOT NULL DEFAULT 1,
       node_id TEXT NOT NULL DEFAULT 'local',
+      owner_id TEXT,
       cpu_limit INTEGER NOT NULL DEFAULT 1,
       mem_limit INTEGER NOT NULL DEFAULT 1024,
       disk_limit INTEGER NOT NULL DEFAULT 5120,
@@ -91,6 +95,17 @@ function openDb(dataDir) {
     CREATE INDEX IF NOT EXISTS idx_backups_app ON backups(app_id);
     CREATE INDEX IF NOT EXISTS idx_schedules_app ON schedules(app_id);
   `);
+
+  // --- Migrasi Fase 1 (multi-pembeli): masa aktif user + pemilik aplikasi ---
+  function addColumn(table, column, ddl) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((r) => r.name);
+    if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+  }
+  addColumn('users', 'expires_at', 'expires_at INTEGER');
+  addColumn('users', 'suspended_at', 'suspended_at INTEGER');
+  addColumn('users', 'purged_at', 'purged_at INTEGER');
+  addColumn('apps', 'owner_id', 'owner_id TEXT');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_apps_owner ON apps(owner_id);');
 
   const tx = (fn) => {
     db.exec('BEGIN');
@@ -157,6 +172,19 @@ function openDb(dataDir) {
     setSetting('onboarded', false);
     setSetting('panel_port', Number(process.env.PANEL_PORT || 7000));
   }
+
+  // Default Fase 1 untuk instalasi lama (tidak menimpa pengaturan yang ada).
+  for (const [key, value] of [
+    ['max_apps_per_user', 5],
+    ['grace_period_days', 7],
+    ['default_expiry_days', 30],
+    ['max_log_mb', 10],
+  ]) {
+    if (getSetting(key, null) === null) setSetting(key, value);
+  }
+  // Aplikasi lama yang belum punya pemilik diserahkan ke administrator pertama.
+  const firstAdmin = db.prepare("SELECT id FROM users WHERE role = 'admin' ORDER BY created_at ASC LIMIT 1").get();
+  if (firstAdmin) db.prepare('UPDATE apps SET owner_id = ? WHERE owner_id IS NULL').run(firstAdmin.id);
 
   // Bersihkan session kedaluwarsa saat boot.
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());

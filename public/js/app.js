@@ -69,7 +69,7 @@ const NAV = [
 ];
 
 const PAGE_MODULES = {
-  konsol: () => import('./pages/console.js'),
+  konsol: () => import('./pages/console.js?v=3'),
   terminal: () => import('./pages/terminal.js'),
   file: () => import('./pages/files.js'),
   database: () => import('./pages/database.js'),
@@ -115,7 +115,7 @@ function sidebarHtml() {
       <b>${esc(app ? app.name : 'Belum ada server')}</b>
       <span>${app ? `Node.js ${esc(app.runtime_version)} · ${esc(app.node?.name || node?.name || 'sg-01')}` : 'Buat server untuk mulai'}</span>
     </button>
-    <nav class="nav" aria-label="Navigasi utama">
+    <nav class="nav" id="sideNav" aria-label="Navigasi utama">
       ${NAV.map(
         (group) => `
         <span class="grp">${group.group}</span>
@@ -213,6 +213,12 @@ function syncFullscreenButton() {
 }
 
 function renderShell() {
+  const bottomItems = [
+    ['konsol', 'Konsol', 'terminal'],
+    ['server', 'Server', 'servers'],
+    ['file', 'File', 'folder'],
+    ['terminal', 'Terminal', 'code'],
+  ];
   document.body.innerHTML = `
     <div class="app">
       ${sidebarHtml()}
@@ -220,6 +226,15 @@ function renderShell() {
         ${topbarHtml()}
         <div class="view" id="view"></div>
       </main>
+      <nav class="bottomnav" aria-label="Navigasi bawah">
+        ${bottomItems
+          .map(
+            ([key, label, ico]) =>
+              `<a href="#/${key}" data-nav="${key}" class="${currentPage === key ? 'on' : ''}"${currentPage === key ? ' aria-current="page"' : ''}>${icon(ico)}<span>${label}</span></a>`
+          )
+          .join('')}
+        <button type="button" id="mNavMore" aria-expanded="false" aria-controls="sideNav">${icon('menu')}<span>Lainnya</span></button>
+      </nav>
     </div>`;
   document.getElementById('logoutBtn').addEventListener('click', async () => {
     try {
@@ -230,6 +245,25 @@ function renderShell() {
   document.getElementById('srvSwitch').addEventListener('click', (e) => {
     e.stopPropagation();
     openServerSwitch(e.currentTarget);
+  });
+  // Menu mobile "Lainnya": membuka navigasi penuh dari sidebar sebagai panel bawah bar atas.
+  const sideEl = document.querySelector('.side');
+  const moreBtn = document.getElementById('mNavMore');
+  const setMobileMenu = (open) => {
+    sideEl?.classList.toggle('mnav-open', open);
+    moreBtn?.setAttribute('aria-expanded', String(open));
+  };
+  moreBtn?.addEventListener('click', () => setMobileMenu(!sideEl?.classList.contains('mnav-open')));
+  sideEl?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-nav]')) setMobileMenu(false);
+  });
+  document.addEventListener('click', (e) => {
+    if (sideEl?.classList.contains('mnav-open') && !e.target.closest('.side') && !e.target.closest('#mNavMore')) {
+      setMobileMenu(false);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setMobileMenu(false);
   });
   document.getElementById('nodePill').addEventListener('click', openTunnelModal);
   document.getElementById('fsBtn').addEventListener('click', toggleFullscreen);
@@ -247,6 +281,15 @@ function renderShell() {
     openNotifications(e.currentTarget.parentElement);
   });
   setupSearch();
+  const searchInput = document.getElementById('globalSearch');
+  if (searchInput) {
+    const mq = window.matchMedia('(max-width: 860px)');
+    const syncPlaceholder = () => {
+      searchInput.placeholder = mq.matches ? 'Cari server, file…' : 'Cari server, file, atau perintah…';
+    };
+    syncPlaceholder();
+    mq.addEventListener?.('change', syncPlaceholder);
+  }
 }
 
 function setCrumb() {
@@ -264,6 +307,9 @@ function setCrumb() {
     if (on) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
+  // Pill "Lainnya" ikut aktif bila halaman saat ini bukan salah satu tujuan utama bawah.
+  const primary = ['konsol', 'server', 'file', 'terminal'];
+  document.getElementById('mNavMore')?.classList.toggle('on', !primary.includes(currentPage));
 }
 
 function updateSidebar() {
@@ -284,6 +330,8 @@ async function route() {
   const view = document.getElementById('view');
   if (!view) return;
   setCrumb();
+  document.querySelector('.side')?.classList.remove('mnav-open');
+  document.getElementById('mNavMore')?.setAttribute('aria-expanded', 'false');
   if (typeof currentCleanup === 'function') {
     try {
       currentCleanup();

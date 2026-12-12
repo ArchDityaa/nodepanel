@@ -60,10 +60,10 @@ export async function mount(root) {
                   .map(
                     (s) => `<tr>
                       <td><div class="namecell">${icon(KIND_ICON[s.kind] || 'clock')}<span>${esc(s.name)}</span></div></td>
-                      <td class="muted nowrap">${esc(kinds[s.kind] || s.kind)}</td>
-                      <td><span class="mono small">${esc(s.cron)}</span><br><small class="muted">${esc(cronHuman(s.cron))}</small></td>
-                      <td class="muted nowrap">${s.last_run ? fmtDateTime(s.last_run) : '—'}</td>
-                      <td>${s.last_status ? `<span class="tag ${String(s.last_status).startsWith('error') ? 'warn' : 'on'}">${esc(String(s.last_status).slice(0, 30))}</span>` : '<span class="tag off">Belum jalan</span>'}</td>
+                      <td class="muted nowrap" data-label="Jenis">${esc(kinds[s.kind] || s.kind)}</td>
+                      <td data-label="Cron"><span class="mono small">${esc(s.cron)}</span><br><small class="muted">${esc(cronHuman(s.cron))}</small></td>
+                      <td class="muted nowrap" data-label="Terakhir">${s.last_run ? fmtDateTime(s.last_run) : '—'}</td>
+                      <td data-label="Status">${s.last_status ? `<span class="tag ${String(s.last_status).startsWith('error') ? 'warn' : 'on'}">${esc(String(s.last_status).slice(0, 30))}</span>` : '<span class="tag off">Belum jalan</span>'}</td>
                       <td class="right-align nowrap">
                         <button class="tg ${s.enabled ? 'on' : ''}" role="switch" aria-checked="${s.enabled ? 'true' : 'false'}" aria-label="Aktifkan ${esc(s.name)}" data-toggle="${esc(s.id)}"><i></i></button>
                         <button class="ib" style="width:34px;height:34px" data-run="${esc(s.id)}" title="Jalankan sekarang" aria-label="Jalankan">${icon('play')}</button>

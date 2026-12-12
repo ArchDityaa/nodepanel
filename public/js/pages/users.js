@@ -23,6 +23,17 @@ export async function mount(root) {
     }
   }
 
+  function expiryCell(u) {
+    if (u.role === 'admin') return '<span class="muted">—</span>';
+    if (!u.expires_at) return '<span class="tag">Tanpa batas</span>';
+    const exp = Number(u.expires_at);
+    const now = Date.now();
+    if (u.purged_at) return `<span class="tag off">Data dihapus</span> <span class="muted nowrap">${fmtDate(u.purged_at)}</span>`;
+    if (exp < now) return `<span class="tag off">Habis</span> <span class="muted nowrap">${fmtDate(exp)}</span>`;
+    const days = Math.ceil((exp - now) / 86400000);
+    return `<span class="tag ${days <= 7 ? 'off' : 'on'}">${days} hari</span> <span class="muted nowrap">s.d. ${fmtDate(exp)}</span>`;
+  }
+
   function render() {
     root.innerHTML = `
       ${pageHead({
@@ -34,14 +45,15 @@ export async function mount(root) {
       <section class="card">
         <div class="ch"><h2>Akun panel</h2><span class="tiny muted">Sesi berlaku 7 hari</span></div>
         <div class="table-wrap"><table class="tbl">
-          <thead><tr><th>Nama</th><th>Username</th><th>Peran</th><th>Dibuat</th><th></th></tr></thead>
+          <thead><tr><th>Nama</th><th>Username</th><th>Peran</th><th>Masa aktif</th><th>Dibuat</th><th></th></tr></thead>
           <tbody>${users
             .map(
               (u) => `<tr>
                 <td><div class="namecell"><span class="avatar-sm">${esc(initials(u.name))}</span><span>${esc(u.name)}${u.id === state.user?.id ? ' <span class="tag off">Anda</span>' : ''}</span></div></td>
-                <td class="mono small">${esc(u.username)}</td>
-                <td>${u.role === 'admin' ? '<span class="tag on">Administrator</span>' : '<span class="tag">Operator</span>'}</td>
-                <td class="muted nowrap">${fmtDate(u.created_at)}</td>
+                <td class="mono small" data-label="Username">${esc(u.username)}</td>
+                <td data-label="Peran">${u.role === 'admin' ? '<span class="tag on">Administrator</span>' : '<span class="tag">Operator</span>'}</td>
+                <td data-label="Masa aktif">${expiryCell(u)}</td>
+                <td class="muted nowrap" data-label="Dibuat">${fmtDate(u.created_at)}</td>
                 <td class="right-align nowrap">
                   <button class="ib" style="width:34px;height:34px" data-edit="${esc(u.id)}" title="Edit" aria-label="Edit">${icon('edit')}</button>
                   ${u.id === state.user?.id ? '' : `<button class="ib" style="width:34px;height:34px" data-delete="${esc(u.id)}" data-name="${esc(u.username)}" title="Hapus" aria-label="Hapus">${icon('trash')}</button>`}
@@ -75,7 +87,7 @@ export async function mount(root) {
     });
     root.querySelectorAll('[data-delete]').forEach((b) => {
       b.addEventListener('click', async () => {
-        const ok = await confirmDialog(`Hapus akun "${b.dataset.name}"? Semua sesi akun ini akan dihentikan.`, {
+        const ok = await confirmDialog(`Hapus akun "${b.dataset.name}"? Semua sesi dihentikan dan semua server milik akun ini akan dihapus permanen.`, {
           title: 'Hapus pengguna',
           danger: true,
           okLabel: 'Hapus',
@@ -108,6 +120,14 @@ export async function mount(root) {
             { value: 'operator', label: 'Operator' },
             { value: 'admin', label: 'Administrator' },
           ],
+        },
+        {
+          name: 'durationDays',
+          label: 'Masa aktif operator (hari)',
+          type: 'number',
+          min: 1,
+          value: 30,
+          hint: 'Administrator tidak dibatasi masa aktif.',
         },
       ],
       submitLabel: 'Tambah pengguna',
@@ -144,12 +164,25 @@ export async function mount(root) {
           placeholder: 'kosongkan jika tidak diubah',
           hint: 'Minimal 6 karakter. Semua sesi lain akan dihentikan.',
         },
+        {
+          name: 'extendDays',
+          label: 'Perpanjang masa aktif (hari)',
+          type: 'number',
+          min: 1,
+          placeholder: 'kosongkan jika tidak diubah',
+          hint: 'Ditambahkan ke masa aktif sekarang, atau dari hari ini bila sudah habis.',
+        },
       ],
       submitLabel: 'Simpan',
       onSubmit: async (v) => {
         await api(`/api/users/${user.id}`, {
           method: 'PATCH',
-          body: { name: v.name, role: v.role, password: v.password || undefined },
+          body: {
+            name: v.name,
+            role: v.role,
+            password: v.password || undefined,
+            extendDays: v.extendDays ? Number(v.extendDays) : undefined,
+          },
         });
       },
     });

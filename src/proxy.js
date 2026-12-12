@@ -34,13 +34,18 @@ function createProxy({ db, auth }) {
     return db.prepare('SELECT * FROM apps WHERE slug = ?').get(slug);
   }
 
+  function canProxy(user, app) {
+    if (app.public) return true;
+    return !!(user && (user.role === 'admin' || app.owner_id === user.id));
+  }
+
   function middleware(req, res, next) {
     if (!req.path.startsWith('/s/')) return next();
     const parts = req.path.split('/').filter(Boolean); // ['s', slug, ...rest]
     const slug = parts[1];
     const app = slug ? findApp(slug) : null;
     if (!app) return next();
-    if (!app.public && !req.user) {
+    if (!canProxy(req.user, app)) {
       res.status(401).send('<meta charset="utf-8"><body style="font-family:system-ui">Butuh login NodePanel.</body>');
       return;
     }
@@ -57,7 +62,8 @@ function createProxy({ db, auth }) {
     const match = /^\/s\/([^/?#]+)(\/.*)?$/.exec(url);
     if (!match) return false;
     const app = findApp(decodeURIComponent(match[1]));
-    if (!app) {
+    if (!app || !canProxy(auth.sessionUser(req), app)) {
+      if (app) socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
       socket.destroy();
       return true;
     }

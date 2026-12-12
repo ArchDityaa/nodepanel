@@ -13,6 +13,12 @@ export async function openCreateServer(preset = {}) {
     versions = data.versions || versions;
     installed = data.installed || installed;
   } catch {}
+  let ownerUsers = [];
+  if (state.user?.role === 'admin') {
+    try {
+      ownerUsers = (await api('/api/users')).users || [];
+    } catch {}
+  }
   const defTemplate = preset.template || templates[0]?.id || 'discord-bot';
   const defNode = state.settings.default_node || '20';
   const body = document.createElement('div');
@@ -48,6 +54,7 @@ export async function openCreateServer(preset = {}) {
         <select class="in" id="cPm"><option value="npm">npm</option><option value="pnpm">pnpm</option><option value="yarn">yarn</option></select>
       </label>
     </div>
+    ${ownerUsers.length ? `<label class="fld"><span class="fl">Pemilik server</span><select class="in" id="cOwner">${ownerUsers.map((u) => `<option value="${esc(u.id)}"${u.id === state.user?.id ? ' selected' : ''}>${esc(u.username)} (${esc(u.role)})</option>`).join('')}</select><span class="tiny muted" style="display:block;margin-top:6px">Operator hanya dapat melihat server miliknya sendiri.</span></label>` : ''}
     <label class="fld"><span class="fl">Port (kosongkan untuk otomatis)</span><input class="in mono" id="cPort" type="number" min="1024" max="65535" placeholder="3001"></label>
     <div class="sw" style="margin:6px 0 10px"><span>Pasang dependency otomatis</span><button type="button" class="tg on" data-input="cInstall" role="switch" aria-checked="true" aria-label="Pasang dependency otomatis"><i></i></button><input type="checkbox" id="cInstall" checked hidden></div>
     <div class="sw" style="margin:0 0 6px"><span>Jalankan server setelah dibuat</span><button type="button" class="tg on" data-input="cStart" role="switch" aria-checked="true" aria-label="Jalankan server"><i></i></button><input type="checkbox" id="cStart" checked hidden></div>
@@ -79,6 +86,7 @@ export async function openCreateServer(preset = {}) {
                 template: selected,
                 node_version: body.querySelector('#cNode').value,
                 package_manager: body.querySelector('#cPm').value,
+                owner_id: body.querySelector('#cOwner')?.value || undefined,
                 port: body.querySelector('#cPort').value || undefined,
                 install: body.querySelector('#cInstall').checked,
                 start: body.querySelector('#cStart').checked,

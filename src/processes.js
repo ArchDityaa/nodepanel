@@ -4,7 +4,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { ensureDir, parseEnv, tailFile } = require('./util');
 
-function createProcessManager({ db, dataDir, runtimes, broadcast, audit }) {
+function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSetting }) {
   const logsDir = ensureDir(path.join(dataDir, 'logs'));
   const appsDir = ensureDir(path.join(dataDir, 'apps'));
   const states = new Map();
@@ -16,6 +16,27 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit }) {
 
   function logFile(slug) {
     return path.join(logsDir, `${slug}.log`);
+  }
+
+  function ownerExpired(app) {
+    if (!app?.owner_id) return false;
+    const u = db.prepare('SELECT role, expires_at FROM users WHERE id = ?').get(app.owner_id);
+    return !!(u && u.role !== 'admin' && u.expires_at && Number(u.expires_at) < Date.now());
+  }
+
+  function rotateLogIfNeeded(slug) {
+    try {
+      let maxMb = 10;
+      if (getSetting) {
+        const v = Number(getSetting('max_log_mb', 10));
+        if (Number.isFinite(v) && v > 0) maxMb = v;
+      }
+      const file = logFile(slug);
+      const st = fs.statSync(file);
+      if (st.size > maxMb * 1024 * 1024) {
+        fs.renameSync(file, `${file}.1`);
+      }
+    } catch {}
   }
 
   function timestamp() {
@@ -67,8 +88,11 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit }) {
   flushTimer.unref?.();
 
   function append(slug, text, source = 'app') {
-    const st = states.get(slug);
-    if (!st) return;
+    // Bentuk state bila belum ada (mis. log instalasi yang berjalan sebelum
+    // Konsol dibuka) agar baris log tidak hilang; tetap abaikan slug tak dikenal.
+    if (!loadApp(slug)) return;
+    const st = ensureState({ slug });
+    rotateLogIfNeeded(slug);
     const clean = String(text).replace(/\r/g, '');
     const parts = clean.split('\n');
     if (parts.length && parts[parts.length - 1] === '') parts.pop();
@@ -115,6 +139,19 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit }) {
     if (!app) throw new Error('Aplikasi tidak ditemukan');
     const st = ensureState(app);
     if (st.child && (st.status === 'running' || st.status === 'starting')) {
+      return publicState(st);
+    }
+    if (ownerExpired(app)) {
+      if (st.restartTimer) {
+        clearTimeout(st.restartTimer);
+        st.restartTimer = null;
+      }
+      st.status = 'stopped';
+      st.intentional = true;
+      st.stopping = false;
+      st.lastError = 'Masa aktif pemilik aplikasi telah habis.';
+      emitStatus(st);
+      append(slug, '[daemon] Tidak dimulai: masa aktif pemilik aplikasi telah habis.', 'daemon');
       return publicState(st);
     }
     if (st.restartTimer) {
@@ -402,6 +439,7 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit }) {
     logFile,
     appRoot,
     states,
+    ownerExpired,
   };
 }
 

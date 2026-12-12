@@ -52,9 +52,9 @@ export async function mount(root) {
                   .map(
                     (b) => `<tr>
                       <td><div class="namecell">${icon('backup')}<span><b style="font-weight:600">${esc(b.name)}</b><br><small class="muted mono">${esc(b.file.split('/').pop())}</small></span></div></td>
-                      <td class="nowrap">${fmtBytes(b.size)}</td>
-                      <td class="muted nowrap">${fmtDateTime(b.created_at)}</td>
-                      <td>${b.locked ? '<span class="tag on">Terkunci</span>' : '<span class="tag off">Terbuka</span>'}</td>
+                      <td class="nowrap" data-label="Ukuran">${fmtBytes(b.size)}</td>
+                      <td class="muted nowrap" data-label="Dibuat">${fmtDateTime(b.created_at)}</td>
+                      <td data-label="Status">${b.locked ? '<span class="tag on">Terkunci</span>' : '<span class="tag off">Terbuka</span>'}</td>
                       <td class="right-align nowrap">
                         <button class="btn bs" data-restore="${esc(b.id)}">${icon('restore')} Restore</button>
                         <button class="ib" style="width:34px;height:34px" data-download="${esc(b.id)}" title="Unduh" aria-label="Unduh">${icon('download')}</button>

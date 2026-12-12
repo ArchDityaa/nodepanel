@@ -22,13 +22,24 @@ function createAudit(db, onEvent) {
     return entry;
   }
 
-  function list({ appId = null, limit = 100 } = {}) {
+  function list({ appId = null, limit = 100, user = null } = {}) {
     if (appId) {
       return db
         .prepare(
           'SELECT a.*, u.name AS user_name FROM audit a LEFT JOIN users u ON u.id = a.user_id WHERE a.app_id = ? ORDER BY a.created_at DESC LIMIT ?'
         )
         .all(appId, limit);
+    }
+    if (user && user.role !== 'admin') {
+      return db
+        .prepare(
+          `SELECT a.*, u.name AS user_name FROM audit a
+           LEFT JOIN users u ON u.id = a.user_id
+           LEFT JOIN apps ap ON ap.id = a.app_id
+           WHERE ap.owner_id = ? OR a.user_id = ?
+           ORDER BY a.created_at DESC LIMIT ?`
+        )
+        .all(user.id, user.id, limit);
     }
     return db
       .prepare(
