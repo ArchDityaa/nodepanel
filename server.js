@@ -252,21 +252,48 @@ expressApp.get('/vendor/xterm/addon-fit.mjs', (_req, res) => {
 
 expressApp.use(express.static(PUBLIC_DIR, { index: false, maxAge: '1h' }));
 
+// Preview link sosial media (OpenGraph/Twitter): URL gambar absolut mengikuti
+// host yang dipakai pengakses (ts.net, tunnel, localhost), judul mengikuti
+// nama panel yang diatur admin.
+function escapeAttr(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+function sendHtmlWithPreview(req, res, file) {
+  fs.readFile(file, 'utf8', (err, html) => {
+    if (err) return res.sendFile(file);
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost').split(',')[0].trim();
+    const origin = `${proto}://${host}`;
+    const panelName = escapeAttr(getSetting('panel_name', 'NodePanel') || 'NodePanel');
+    const out = html
+      .replaceAll('__PANEL_NAME__', panelName)
+      .replaceAll('__OG_URL__', escapeAttr(`${origin}/`))
+      .replaceAll('__OG_IMAGE_URL__', escapeAttr(`${origin}/og-image.png`));
+    res.set('Content-Type', 'text/html; charset=utf-8');
+    res.set('Cache-Control', 'public, max-age=300');
+    res.send(out);
+  });
+}
+
 expressApp.get('/login', (req, res) => {
   if (req.user) return res.redirect('/');
-  res.sendFile(path.join(PUBLIC_DIR, 'login.html'));
+  sendHtmlWithPreview(req, res, path.join(PUBLIC_DIR, 'login.html'));
 });
 
 expressApp.get('/', (req, res) => {
   if (!req.user) return res.redirect('/login');
-  res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+  sendHtmlWithPreview(req, res, path.join(PUBLIC_DIR, 'index.html'));
 });
 
 expressApp.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/') || req.path.startsWith('/s/')) return next();
   if (!req.user) return res.redirect('/login');
   if (path.extname(req.path)) return next();
-  res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+  sendHtmlWithPreview(req, res, path.join(PUBLIC_DIR, 'index.html'));
 });
 
 expressApp.use((req, res) => {
