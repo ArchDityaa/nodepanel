@@ -1020,4 +1020,11 @@ body.log-full-open { overflow: hidden; }
     animation-iteration-count: 1 !important;
   }
 }
+@media (min-width: 861px) {
+  .term-page { min-height: calc(100dvh - 240px); }
+  .term-stage { max-height: none; height: auto; min-height: 420px; }
+  .log { height: 360px; }
+  .cols .right .card { position: sticky; top: 76px; }
+  .login-card { width: min(460px, 100%); padding: 34px; }
+}
 
