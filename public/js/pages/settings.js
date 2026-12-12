@@ -4,6 +4,8 @@ import {
   esc,
   fmtBytes,
   fmtUptime,
+  fmtDate,
+  fmtDateTime,
   toast,
   confirmDialog,
   formModal,
@@ -100,6 +102,14 @@ export async function mount(root) {
             <div class="kvline"><span>Hash kata sandi</span><b>scrypt + salt</b></div>
             <button class="btn" id="btnPassword" style="margin-top:14px">${icon('key')} Ganti kata sandi</button>
           </div>
+          <div class="card" style="margin-bottom:20px" id="twoFaCard">
+            <div class="ch"><h2>Autentikasi dua faktor</h2>${icon('shield')}</div>
+            <div id="twoFaBody"><p class="muted">Memuat…</p></div>
+          </div>
+          <div class="card" style="margin-bottom:20px" id="apiKeysCard">
+            <div class="ch"><h2>API key</h2>${icon('key')}</div>
+            <div id="apiKeysBody"><p class="muted">Memuat…</p></div>
+          </div>
           <div class="card">
             <div class="ch"><h2>Host panel</h2>${icon('servers')}</div>
             <div class="kvline"><span>Hostname</span><b class="mono">${esc(system?.hostname || '—')}</b></div>
@@ -147,7 +157,106 @@ export async function mount(root) {
     bind();
   }
 
+  let lastCreatedApiSecret = '';
+
+  async function loadSecurityExtras() {
+    const tBody = root.querySelector('#twoFaBody');
+    const kBody = root.querySelector('#apiKeysBody');
+    if (tBody) {
+      try {
+        const st = await api('/api/account/2fa');
+        if (st.enabled) {
+          tBody.innerHTML = `
+            <p class="muted" style="margin-top:0">2FA <b>aktif</b> — login membutuhkan kode 6 digit dari aplikasi authenticator Anda.</p>
+            <div class="row" style="gap:10px;flex-wrap:wrap">
+              <input class="in mono" id="twoFaDisableCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Kode saat ini" style="max-width:180px">
+              <button class="btn" id="btn2faDisable">${icon('x')} Nonaktifkan 2FA</button>
+            </div>`;
+          tBody.querySelector('#btn2faDisable')?.addEventListener('click', async () => {
+            try {
+              await api('/api/account/2fa/disable', { method: 'POST', body: { code: tBody.querySelector('#twoFaDisableCode')?.value || '' } });
+              toast('2FA dinonaktifkan.', 'ok');
+              loadSecurityExtras();
+            } catch (err) { toast(err.message, 'err'); }
+          });
+        } else {
+          tBody.innerHTML = `
+            <p class="muted" style="margin-top:0">Tambahkan lapisan kedua: selain kata sandi, login meminta kode 6 digit dari Google Authenticator / Authy / sejenisnya.</p>
+            <div id="twoFaSetupBox"></div>
+            <button class="btn dk" id="btn2faSetup">${icon('shield')} ${st.pending ? 'Lanjutkan pengaktifan' : 'Aktifkan 2FA'}</button>`;
+          tBody.querySelector('#btn2faSetup')?.addEventListener('click', async () => {
+            const box = tBody.querySelector('#twoFaSetupBox');
+            try {
+              const setup = await api('/api/account/2fa/setup', { method: 'POST', body: {} });
+              box.innerHTML = `
+                <div class="row" style="gap:16px;flex-wrap:wrap;align-items:flex-start;margin-bottom:12px">
+                  ${setup.qr ? `<img src="${esc(setup.qr)}" alt="QR 2FA" style="width:170px;height:170px;border-radius:10px;background:#fff;padding:8px">` : ''}
+                  <div style="min-width:220px;flex:1">
+                    <p class="tiny muted" style="margin:0 0 6px">Pindai QR, atau masukkan kunci manual ini ke aplikasi authenticator:</p>
+                    <div class="mono-box" style="word-break:break-all">${esc(setup.secret)}</div>
+                    <div class="row" style="gap:10px;margin-top:12px;flex-wrap:wrap">
+                      <input class="in mono" id="twoFaConfirmCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Kode 6 digit" style="max-width:170px">
+                      <button class="btn dk" id="btn2faConfirm">${icon('check')} Konfirmasi & Aktifkan</button>
+                    </div>
+                  </div>
+                </div>`;
+              box.querySelector('#btn2faConfirm')?.addEventListener('click', async () => {
+                try {
+                  await api('/api/account/2fa/confirm', { method: 'POST', body: { code: box.querySelector('#twoFaConfirmCode')?.value || '' } });
+                  toast('2FA aktif. Login berikutnya akan meminta kode.', 'ok');
+                  loadSecurityExtras();
+                } catch (err) { toast(err.message, 'err'); }
+              });
+            } catch (err) { toast(err.message, 'err'); }
+          });
+        }
+      } catch (err) {
+        tBody.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
+      }
+    }
+    if (kBody) {
+      try {
+        const data = await api('/api/account/api-keys');
+        const keys = data.keys || [];
+        kBody.innerHTML = `
+          <p class="muted" style="margin-top:0">Akses API panel dengan <span class="mono">Authorization: Bearer npk_…</span> — untuk skrip/monitoring Anda sendiri.</p>
+          <div id="apiKeyCreated">${lastCreatedApiSecret ? `<div class="banner" style="border-left:4px solid #504B38"><span class="grow">API key baru — <b>salin sekarang, tidak akan ditampilkan lagi</b>:<br><span class="mono" style="word-break:break-all">${esc(lastCreatedApiSecret)}</span></span></div>` : ''}</div>
+          ${keys.length ? keys.map((k) => `
+            <div class="li">
+              <div><b>${esc(k.name)}</b> <span class="mono small muted">${esc(k.prefix)}…</span><small>dibuat ${fmtDateTime(k.created_at)} · terakhir dipakai ${k.last_used_at ? fmtDateTime(k.last_used_at) : 'belum pernah'}</small></div>
+              <button class="btn bs" data-revoke-key="${esc(k.id)}" data-key-name="${esc(k.name)}">Cabut</button>
+            </div>`).join('') : '<p class="muted">Belum ada API key.</p>'}
+          <div class="row" style="gap:10px;margin-top:12px;flex-wrap:wrap">
+            <input class="in" id="apiKeyName" placeholder="Nama key (mis. monitor-hp)" style="max-width:260px">
+            <button class="btn dk" id="btnApiKeyCreate">${icon('plus')} Buat API key</button>
+          </div>`;
+        kBody.querySelector('#btnApiKeyCreate')?.addEventListener('click', async () => {
+          try {
+            const created = await api('/api/account/api-keys', { method: 'POST', body: { name: kBody.querySelector('#apiKeyName')?.value || 'API key' } });
+            lastCreatedApiSecret = created.secret || '';
+            toast('API key dibuat — salin secret-nya sekarang.', 'ok');
+            loadSecurityExtras();
+          } catch (err) { toast(err.message, 'err'); }
+        });
+        kBody.querySelectorAll('[data-revoke-key]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const ok = await confirmDialog(`Cabut API key "${btn.dataset.keyName}"? Skrip yang memakainya langsung kehilangan akses.`, { title: 'Cabut API key', danger: true, okLabel: 'Cabut' });
+            if (!ok) return;
+            try {
+              await api(`/api/account/api-keys/${btn.dataset.revokeKey}`, { method: 'DELETE' });
+              toast('API key dicabut.', 'ok');
+              loadSecurityExtras();
+            } catch (err) { toast(err.message, 'err'); }
+          });
+        });
+      } catch (err) {
+        kBody.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
+      }
+    }
+  }
+
   function bind() {
+    loadSecurityExtras();
     root.querySelector('#btnReload')?.addEventListener('click', load);
     root.querySelector('#btnSave')?.addEventListener('click', save);
     root.querySelector('#sTunnelAuto')?.addEventListener('click', (e) => {

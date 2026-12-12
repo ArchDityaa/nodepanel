@@ -142,3 +142,42 @@ Sisa batas yang masih terbuka: Terminal **Host** (admin saja) tetap
 sebagai user panel; kuota disk tetap ditegakkan pemantau panel
 (bukan cgroup). Tetap pasarkan sebagai beta terbatas sampai isolasi
 ini teruji di trafik nyata.
+
+## Fase C — Anggota server (subusers) dengan izin granul
+
+Pemilik server dapat mengundang operator lain ke servernya tanpa membagi
+kata sandi, dari halaman **Anggota Server** (menu Kelola Server):
+
+- Izin: `console` (log), `power` (start/stop/restart/kill/input/install),
+  `terminal`, `files.read`, `files.write`, `database`, `schedules`,
+  `backups`, `startup` (pengaturan & limit), `users` (kelola anggota).
+- Preset: **Pemantau** (console + files.read), **Operator Bot**
+  (console, power, terminal, file, jadwal, backup), **Teknisi**
+  (semua kecuali kelola anggota), atau kustom per centang.
+- Ditegakkan di server pada semua endpoint (bukan hanya UI): anggota
+  tanpa izin mendapat 403, bukan-seorang-anggota 404. Menghapus server
+  tetap khusus pemilik/admin. Anggota juga hanya login selama masa
+  aktif akunnya sendiri berlaku.
+- Aktivitas anggota tercatat di audit dengan label Anggota/Izin.
+
+## Fase F — Dasbor admin, batas backup per server, 2FA, API key
+
+- **Dasbor admin**: halaman Admin kini memuat ringkasan bisnis (server
+  berjalan, masa aktif ≤7 hari & yang sudah habis, total anggota server,
+  backup tersimpan, kuota CPU terjual) plus tabel **Node & kapasitas**
+  (server jalan/total dan jumlah kuota CPU/RAM/disk per node).
+- **Batas backup per server**: kolom `backup_limit` di halaman Startup
+  (0 = ikuti global `max_backups` panel). Retensi otomatis menghormati
+  batas per server ini.
+- **2FA (TOTP)**: Pengaturan → kartu Autentikasi dua faktor. Aktifkan
+  dengan memindai QR (Google Authenticator/Authy/dll) atau kunci manual,
+  konfirmasi dengan kode 6 digit. Login memakai kata sandi dulu, lalu
+  meminta kode; API dan skrip yang sudah memakai sesi tetap sama. Nonaktifkan
+  dengan kode saat ini. Implementasi TOTP ada di `src/totp.js` (sesuai
+  RFC 6238, tanpa layanan eksternal; hanya paket `qrcode` untuk gambar QR).
+- **API key**: Pengaturan → kartu API key. Buat key untuk skrip/monitoring
+  Anda sendiri: kirim sebagai `Authorization: Bearer npk_…` pada
+  pemanggilan `/api/*` (bebas CSRF, tercatat `last_used_at`, bisa dicabut
+  kapan pun). Secret hanya ditampilkan sekali saat pembuatan dan hanya
+  hash SHA-256 yang disimpan. Key tidak bisa membuat/mencabut key lain
+  atau mengubah 2FA — itu khusus sesi login.

@@ -87,7 +87,9 @@ function createBackups({ db, dataDir, manager, audit, getSetting }) {
   }
 
   function enforceRetention(app) {
-    const max = Number(getSetting('max_backups', 5)) || 5;
+    // Batas per server (apps.backup_limit) menang; 0 = ikuti global panel.
+    const perApp = Math.floor(Number(app?.backup_limit) || 0);
+    const max = perApp > 0 ? perApp : Number(getSetting('max_backups', 5)) || 5;
     const rows = db
       .prepare('SELECT * FROM backups WHERE app_id = ? AND locked = 0 ORDER BY created_at DESC')
       .all(app.id);

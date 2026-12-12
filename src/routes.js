@@ -5,6 +5,7 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const busboy = require('busboy');
+const QRCode = require('qrcode');
 const { safeJoin, isPortFree, randomId } = require('./util');
 const { TEMPLATES } = require('./templates');
 const { createArchive } = require('./archive');
@@ -52,11 +53,12 @@ function createRoutes(ctx) {
   function requireBackupAccess(id, user) {
     const row = backups.get(id);
     const appRow = db.prepare('SELECT * FROM apps WHERE id = ?').get(row.app_id);
-    if (!appRow || (user && user.role !== 'admin' && appRow.owner_id !== user.id)) {
+    if (!appRow) {
       const err = new Error('Backup tidak ditemukan.');
       err.status = 404;
       throw err;
     }
+    if (user) apps.requireApp(appRow.slug, user, 'backups');
     return row;
   }
 
@@ -193,9 +195,13 @@ function createRoutes(ctx) {
   app.post(
     '/api/auth/login',
     wrap(async (req, res) => {
-      const { username, password } = req.body || {};
+      const { username, password, totp, code } = req.body || {};
       try {
-        const result = auth.login(req, username, password);
+        const result = auth.login(req, username, password, totp || code || '');
+        if (result.requires2fa) {
+          audit.log({ userId: result.user.id, action: 'auth.2fa.required', detail: result.user.username });
+          return res.json({ requires2fa: true, user: result.user });
+        }
         res.setHeader('Set-Cookie', result.cookie);
         audit.log({ userId: result.user.id, action: 'auth.login', detail: result.user.username });
         res.json({ user: result.user });
@@ -223,7 +229,7 @@ function createRoutes(ctx) {
 
   app.get('/api/me', (req, res) => {
     res.json({
-      user: req.user,
+      user: { ...req.user, totp_enabled: auth.totpStatus(req.user.id).enabled },
       csrf: req.user.csrf,
       settings: settingsHelpers.publicSettings(),
       tunnel: tunnel.publicState(),
@@ -241,6 +247,72 @@ function createRoutes(ctx) {
       const { oldPassword, newPassword } = req.body || {};
       auth.changePassword(req.user.id, oldPassword, newPassword);
       audit.log({ userId: req.user.id, action: 'account.password', detail: req.user.username });
+      res.json({ ok: true });
+    })
+  );
+
+  // ---------- 2FA (TOTP) & API key akun ----------
+  app.get('/api/account/2fa', (req, res) => {
+    res.json({ ...auth.totpStatus(req.user.id), via_api_key: !!req.user.apiKey });
+  });
+
+  app.post(
+    '/api/account/2fa/setup',
+    wrap(async (req, res) => {
+      if (req.user.apiKey) return res.status(403).json({ error: 'Pengaturan 2FA harus melalui sesi login.' });
+      const setup = auth.setupTotp(req.user.id);
+      let qr = '';
+      try {
+        qr = await QRCode.toDataURL(setup.otpauth_url, { width: 260, margin: 1 });
+      } catch {}
+      audit.log({ userId: req.user.id, action: 'account.2fa.setup', detail: req.user.username });
+      res.json({ ...setup, qr });
+    })
+  );
+
+  app.post(
+    '/api/account/2fa/confirm',
+    wrap(async (req, res) => {
+      if (req.user.apiKey) return res.status(403).json({ error: 'Pengaturan 2FA harus melalui sesi login.' });
+      const { code } = req.body || {};
+      auth.confirmTotp(req.user.id, code);
+      audit.log({ userId: req.user.id, action: 'account.2fa.enable', detail: req.user.username });
+      res.json({ enabled: true });
+    })
+  );
+
+  app.post(
+    '/api/account/2fa/disable',
+    wrap(async (req, res) => {
+      if (req.user.apiKey) return res.status(403).json({ error: 'Pengaturan 2FA harus melalui sesi login.' });
+      const { code, password } = req.body || {};
+      auth.disableTotp(req.user.id, { code, password });
+      audit.log({ userId: req.user.id, action: 'account.2fa.disable', detail: req.user.username });
+      res.json({ enabled: false });
+    })
+  );
+
+  app.get('/api/account/api-keys', (req, res) => {
+    res.json({ keys: auth.listApiKeys(req.user.id) });
+  });
+
+  app.post(
+    '/api/account/api-keys',
+    wrap(async (req, res) => {
+      if (req.user.apiKey) return res.status(403).json({ error: 'API key tidak dapat membuat API key lain.' });
+      const { name } = req.body || {};
+      const created = auth.createApiKey(req.user.id, name);
+      audit.log({ userId: req.user.id, action: 'account.apikey.create', detail: created.key.name });
+      res.status(201).json(created);
+    })
+  );
+
+  app.delete(
+    '/api/account/api-keys/:id',
+    wrap(async (req, res) => {
+      if (req.user.apiKey) return res.status(403).json({ error: 'API key tidak dapat mencabut key lewat API.' });
+      auth.deleteApiKey(req.user.id, req.params.id);
+      audit.log({ userId: req.user.id, action: 'account.apikey.revoke', detail: req.params.id });
       res.json({ ok: true });
     })
   );
@@ -384,7 +456,7 @@ function createRoutes(ctx) {
   app.patch(
     '/api/apps/:slug',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
+      const appData = apps.requireApp(req.params.slug, req.user, 'startup');
       if (req.body.port !== undefined && Number(req.body.port) !== appData.port) {
         const port = await apps.choosePort(req.body.port, req.params.slug);
         req.body.port = port;
@@ -408,7 +480,7 @@ function createRoutes(ctx) {
     app.post(
       `/api/apps/:slug/${action}`,
       wrap(async (req, res) => {
-        apps.requireApp(req.params.slug, req.user);
+        apps.requireApp(req.params.slug, req.user, 'power');
         const forceStart = !!(req.body && req.body.force);
         let result = null;
         if (action === 'start') result = await manager.start(req.params.slug, { force: forceStart });
@@ -431,7 +503,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/install',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug, req.user);
+      apps.requireApp(req.params.slug, req.user, 'power');
       const alreadyRunning = apps.isInstalling(req.params.slug);
       const clean = !!(req.body && req.body.clean === true);
       res.json({ started: true, alreadyRunning, clean });
@@ -442,7 +514,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/dependencies',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug, req.user);
+      apps.requireApp(req.params.slug, req.user, 'console');
       const status = manager.dependencyStatus(req.params.slug);
       res.json({ dependencies: status.dependencies, missing: status.missing, installed: status.missing.length === 0 });
     })
@@ -451,7 +523,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/logs',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug, req.user);
+      apps.requireApp(req.params.slug, req.user, 'console');
       res.json({ lines: manager.history(req.params.slug, Math.min(3000, Number(req.query.limit) || 1500)) });
     })
   );
@@ -459,7 +531,7 @@ function createRoutes(ctx) {
   app.delete(
     '/api/apps/:slug/logs',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
+      const appData = apps.requireApp(req.params.slug, req.user, 'console');
       manager.clearLogs(req.params.slug);
       audit.log({ appId: appData.id, userId: req.user.id, action: 'log.clear', detail: appData.name });
       res.json({ ok: true });
@@ -469,7 +541,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/logs/download',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug, req.user);
+      apps.requireApp(req.params.slug, req.user, 'console');
       const file = manager.logFile(req.params.slug);
       if (!fs.existsSync(file)) return res.status(404).json({ error: 'Log belum tersedia.' });
       res.download(file, `${req.params.slug}.log`);
@@ -479,7 +551,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/input',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug, req.user);
+      apps.requireApp(req.params.slug, req.user, 'power');
       const line = String((req.body || {}).line || '');
       if (!line.trim()) return res.status(400).json({ error: 'Perintah kosong.' });
       manager.sendInput(req.params.slug, line);
@@ -498,12 +570,100 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/stats',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug, req.user);
+      apps.requireApp(req.params.slug, req.user, 'console');
       const snapshot = stats.snapshot();
       res.json({
         stats: snapshot.apps[req.params.slug] || null,
         history: snapshot.history[req.params.slug] || [],
         host: snapshot.host,
+      });
+    })
+  );
+
+  // ---------- Anggota server (subusers) ----------
+  app.get(
+    '/api/apps/:slug/members',
+    wrap(async (req, res) => {
+      res.json(apps.listMembers(req.params.slug, req.user));
+    })
+  );
+
+  app.get(
+    '/api/apps/:slug/members/candidates',
+    wrap(async (req, res) => {
+      res.json({ candidates: apps.memberCandidates(req.params.slug, req.user) });
+    })
+  );
+
+  app.post(
+    '/api/apps/:slug/members',
+    wrap(async (req, res) => {
+      const member = apps.addMember(req.params.slug, req.user, req.body || {});
+      broadcast({ type: 'apps-changed' });
+      res.status(201).json({ member });
+    })
+  );
+
+  app.patch(
+    '/api/apps/:slug/members/:userId',
+    wrap(async (req, res) => {
+      const member = apps.updateMember(req.params.slug, req.user, req.params.userId, (req.body || {}).permissions);
+      broadcast({ type: 'apps-changed' });
+      res.json({ member });
+    })
+  );
+
+  app.delete(
+    '/api/apps/:slug/members/:userId',
+    wrap(async (req, res) => {
+      apps.removeMember(req.params.slug, req.user, req.params.userId);
+      broadcast({ type: 'apps-changed' });
+      res.json({ ok: true });
+    })
+  );
+
+  // ---------- Dasbor admin (Fase F) ----------
+  app.get(
+    '/api/admin/dashboard',
+    auth.requireAdmin,
+    wrap(async (req, res) => {
+      const allApps = apps.list(null);
+      const running = allApps.filter((a) => a.running).length;
+      const users = db
+        .prepare('SELECT role, expires_at FROM users')
+        .all();
+      const now = Date.now();
+      const weekMs = 7 * 86400000;
+      const nodes = db
+        .prepare('SELECT * FROM nodes ORDER BY created_at ASC')
+        .all()
+        .map((node) => {
+          const nodeApps = allApps.filter((a) => a.node_id === node.id || (!a.node_id && node.id === 'local'));
+          return {
+            ...node,
+            apps_total: nodeApps.length,
+            apps_running: nodeApps.filter((a) => a.running).length,
+            quota_cpu_vcpu: nodeApps.reduce((n, a) => n + (Number(a.cpu_limit) || 0), 0),
+            quota_mem_mib: nodeApps.reduce((n, a) => n + (Number(a.mem_limit) || 0), 0),
+            quota_disk_mib: nodeApps.reduce((n, a) => n + (Number(a.disk_limit) || 0), 0),
+          };
+        });
+      res.json({
+        apps: { total: allApps.length, running, stopped: allApps.length - running },
+        users: {
+          total: users.length,
+          admins: users.filter((u) => u.role === 'admin').length,
+          operators: users.filter((u) => u.role !== 'admin').length,
+          expiring_7d: users.filter(
+            (u) => u.role !== 'admin' && u.expires_at && Number(u.expires_at) >= now && Number(u.expires_at) - now <= weekMs
+          ).length,
+          expired: users.filter((u) => u.role !== 'admin' && u.expires_at && Number(u.expires_at) < now).length,
+        },
+        nodes,
+        members_total: db.prepare('SELECT COUNT(*) AS n FROM app_members').get().n,
+        backups_total: db.prepare('SELECT COUNT(*) AS n FROM backups').get().n,
+        system: systemInfo(),
+        snapshot: { host: stats.snapshot().host },
       });
     })
   );
@@ -638,7 +798,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/files/import',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
+      const appData = apps.requireApp(req.params.slug, req.user, 'files.write');
       const entry = takeToken((req.body || {}).token, req.user);
       const info = entry.info;
       const body = req.body || {};
@@ -685,7 +845,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/files/archive',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug, req.user);
+      apps.requireApp(req.params.slug, req.user, 'files.read');
       const rel = String(req.query.path || '');
       if (!rel) return res.status(400).json({ error: 'Path arsip wajib diisi.' });
       const target = files.resolve(req.params.slug, rel);
@@ -699,7 +859,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/files/extract',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
+      const appData = apps.requireApp(req.params.slug, req.user, 'files.write');
       const body = req.body || {};
       const rel = String(body.path || '');
       if (!rel) return res.status(400).json({ error: 'Path arsip wajib diisi.' });
@@ -746,7 +906,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/files',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug, req.user);
+      apps.requireApp(req.params.slug, req.user, 'files.read');
       res.json(files.list(req.params.slug, req.query.path || ''));
     })
   );
@@ -754,7 +914,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/files/read',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug, req.user);
+      apps.requireApp(req.params.slug, req.user, 'files.read');
       res.json(files.read(req.params.slug, req.query.path || ''));
     })
   );
@@ -762,7 +922,7 @@ function createRoutes(ctx) {
   app.put(
     '/api/apps/:slug/files',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
+      const appData = apps.requireApp(req.params.slug, req.user, 'files.write');
       const { path: rel, content } = req.body || {};
       if (!rel) return res.status(400).json({ error: 'Path wajib diisi.' });
       const result = files.write(req.params.slug, rel, content);
@@ -774,7 +934,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/files/mkdir',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
+      const appData = apps.requireApp(req.params.slug, req.user, 'files.write');
       const rel = String((req.body || {}).path || '').replace(/\/+$/, '');
       if (!rel) return res.status(400).json({ error: 'Nama folder wajib diisi.' });
       files.mkdir(req.params.slug, rel);
@@ -786,7 +946,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/files/rename',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
+      const appData = apps.requireApp(req.params.slug, req.user, 'files.write');
       const { from, to } = req.body || {};
       if (!from || !to) return res.status(400).json({ error: 'Path asal dan tujuan wajib diisi.' });
       files.rename(req.params.slug, from, to);
@@ -798,7 +958,7 @@ function createRoutes(ctx) {
   app.delete(
     '/api/apps/:slug/files',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
+      const appData = apps.requireApp(req.params.slug, req.user, 'files.write');
       const rel = String(req.query.path || '');
       files.remove(req.params.slug, rel);
       audit.log({ appId: appData.id, userId: req.user.id, action: 'file.delete', detail: rel });
@@ -809,7 +969,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/files/download',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug, req.user);
+      apps.requireApp(req.params.slug, req.user, 'files.read');
       const rel = String(req.query.path || '');
       const target = files.resolve(req.params.slug, rel);
       if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {
@@ -822,7 +982,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/files/search',
     wrap(async (req, res) => {
-      apps.requireApp(req.params.slug, req.user);
+      apps.requireApp(req.params.slug, req.user, 'files.read');
       res.json({ results: files.search(req.params.slug, req.query.q || '') });
     })
   );
@@ -830,7 +990,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/files/upload',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
+      const appData = apps.requireApp(req.params.slug, req.user, 'files.write');
       const dir = String(req.query.path || '');
       const maxMb = Number(getSetting('max_upload_mb', 100)) || 100;
       const uploaded = [];
@@ -877,15 +1037,20 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/backups',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
-      res.json({ backups: backups.list(appData), max: Number(getSetting('max_backups', 5)) });
+      const appData = apps.requireApp(req.params.slug, req.user, 'backups');
+      const perApp = Math.floor(Number(appData.backup_limit) || 0);
+      res.json({
+        backups: backups.list(appData),
+        max: perApp > 0 ? perApp : Number(getSetting('max_backups', 5)),
+        max_is_per_app: perApp > 0,
+      });
     })
   );
 
   app.post(
     '/api/apps/:slug/backups',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
+      const appData = apps.requireApp(req.params.slug, req.user, 'backups');
       const record = await backups.create(appData, {
         name: (req.body || {}).name,
         lock: !!(req.body || {}).lock,
@@ -1074,7 +1239,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/databases',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
+      const appData = apps.requireApp(req.params.slug, req.user, 'database');
       const base = path.join(dataDir, 'apps', appData.slug);
       const out = [];
       const walk = (dir, depth) => {
@@ -1108,7 +1273,7 @@ function createRoutes(ctx) {
   app.post(
     '/api/apps/:slug/databases/query',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
+      const appData = apps.requireApp(req.params.slug, req.user, 'database');
       const { file, sql } = req.body || {};
       if (!file || !sql) return res.status(400).json({ error: 'File dan SQL wajib diisi.' });
       const root = files.root(appData.slug);
@@ -1149,7 +1314,7 @@ function createRoutes(ctx) {
   app.get(
     '/api/apps/:slug/databases/schema',
     wrap(async (req, res) => {
-      const appData = apps.requireApp(req.params.slug, req.user);
+      const appData = apps.requireApp(req.params.slug, req.user, 'database');
       const root = files.root(appData.slug);
       const target = safeJoin(root, String(req.query.file || ''));
       if (!/\.(db|sqlite|sqlite3)$/i.test(target) || !fs.existsSync(target)) {

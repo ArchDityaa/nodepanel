@@ -106,7 +106,7 @@ function appBaseEnv() {
   return out;
 }
 
-function createPtyManager({ db, dataDir, runtimes, audit, sandbox }) {
+function createPtyManager({ db, dataDir, runtimes, audit, sandbox, canAccess: canAccessExternal }) {
   const nodePtyMod = loadNodePty();
   const pyPtyReady = hasPythonPty();
   const sessions = new Map();
@@ -152,7 +152,10 @@ function createPtyManager({ db, dataDir, runtimes, audit, sandbox }) {
     }
 
     const app = db.prepare('SELECT * FROM apps WHERE slug = ?').get(String(slug));
-    if (!app || (user.role !== 'admin' && app.owner_id !== user.id)) {
+    const allowed = canAccessExternal
+      ? canAccessExternal(user, app, 'terminal')
+      : app && (user.role === 'admin' || app.owner_id === user.id);
+    if (!app || !allowed) {
       const err = new Error('Aplikasi tidak ditemukan.');
       err.status = 404;
       throw err;

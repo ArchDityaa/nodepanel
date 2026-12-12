@@ -40,7 +40,16 @@ const ACTION_LABEL = {
   'auth.login': 'Login',
   'auth.logout': 'Logout',
   'auth.failed': 'Percobaan login gagal',
+  'auth.2fa.required': 'Login menunggu 2FA',
   'account.password': 'Kata sandi diganti',
+  'account.2fa.setup': '2FA disiapkan',
+  'account.2fa.enable': '2FA diaktifkan',
+  'account.2fa.disable': '2FA dinonaktifkan',
+  'account.apikey.create': 'API key dibuat',
+  'account.apikey.revoke': 'API key dicabut',
+  'app.member.add': 'Anggota ditambahkan',
+  'app.member.update': 'Izin anggota diubah',
+  'app.member.remove': 'Anggota dicabut',
   'settings.update': 'Pengaturan diperbarui',
   'tunnel.start': 'Tunnel dimulai',
   'tunnel.stop': 'Tunnel dihentikan',
@@ -81,6 +90,7 @@ export async function mount(root) {
   let audit = [];
   let system = null;
   let users = [];
+  let dash = null;
   let settings = { ...(state.settings || {}) };
   let query = '';
   let kind = 'all';
@@ -97,6 +107,11 @@ export async function mount(root) {
       system = s;
       users = u.users || [];
       settings = se.settings || settings;
+      try {
+        dash = await api('/api/admin/dashboard');
+      } catch {
+        dash = null;
+      }
       render();
     } catch (err) {
       toast(err.message, 'err');
@@ -140,6 +155,35 @@ export async function mount(root) {
         <div class="card"><div class="sh"><span>Log audit</span>${icon('activity')}</div><b class="v">${audit.length}</b><p class="nt">100 terakhir dimuat</p></div>
         <div class="card"><div class="sh"><span>Uptime panel</span>${icon('clock')}</div><b class="v" style="font-size:24px">${fmtUptime((system?.panel_uptime || 0) * 1000)}</b><p class="nt">${esc(system?.hostname || '—')}</p></div>
       </section>
+      ${
+        dash
+          ? `<section class="stats stats-4">
+        <div class="card"><div class="sh"><span>Masa aktif ≤ 7 hari</span>${icon('clock')}</div><b class="v">${dash.users.expiring_7d}</b><p class="nt">${dash.users.expired} sudah habis — periksa halaman Pengguna</p></div>
+        <div class="card"><div class="sh"><span>Anggota server</span>${icon('users')}</div><b class="v">${dash.members_total}</b><p class="nt">subuser di semua server</p></div>
+        <div class="card"><div class="sh"><span>Backup tersimpan</span>${icon('backup')}</div><b class="v">${dash.backups_total}</b><p class="nt">di seluruh panel</p></div>
+        <div class="card"><div class="sh"><span>Kuota CPU terjual</span>${icon('hexagon')}</div><b class="v">${dash.nodes.reduce((n, x) => n + (x.quota_cpu_vcpu || 0), 0)}<small> vCPU</small></b><p class="nt">dari ${system?.cpu?.cores || '—'} core host</p></div>
+      </section>
+      <section class="card">
+        <div class="ch"><h2>Node & kapasitas</h2><span class="tiny muted">kuota = jumlah limit semua server di node</span></div>
+        <div class="table-wrap"><table class="tbl">
+          <thead><tr><th>Node</th><th>Lokasi</th><th>Alamat</th><th>Server</th><th>Kuota CPU</th><th>Kuota RAM</th><th>Kuota Disk</th></tr></thead>
+          <tbody>${dash.nodes
+            .map(
+              (n) => `<tr>
+                <td><div class="namecell">${icon('hexagon')}<span><b style="font-weight:600">${esc(n.name)}</b></span></div></td>
+                <td data-label="Lokasi">${esc(n.location || '—')}</td>
+                <td class="mono nowrap" data-label="Alamat">${esc(n.address || '—')}</td>
+                <td class="nowrap" data-label="Server">${n.apps_running} jalan / ${n.apps_total} total</td>
+                <td class="nowrap" data-label="Kuota CPU">${n.quota_cpu_vcpu} vCPU</td>
+                <td class="nowrap" data-label="Kuota RAM">${fmtBytes((n.quota_mem_mib || 0) * 1048576)}</td>
+                <td class="nowrap" data-label="Kuota Disk">${fmtBytes((n.quota_disk_mib || 0) * 1048576)}</td>
+              </tr>`
+            )
+            .join('')}</tbody>
+        </table></div>
+      </section>`
+          : ''
+      }
       <section class="grid2">
         <div class="card">
           <div class="ch"><h2>Kesehatan host</h2>${statusTag('running')}</div>

@@ -76,6 +76,7 @@
       <form id="loginForm" autocomplete="on">
         <label class="login-field fld"><span class="fl">Nama pengguna</span><input class="in" id="username" name="username" autocomplete="username" required></label>
         <label class="login-field fld"><span class="fl">Kata sandi</span><input class="in" id="password" name="password" type="password" autocomplete="current-password" required></label>
+        <label class="login-field fld" id="totpField" style="display:none"><span class="fl">Kode 2FA (aplikasi authenticator)</span><input class="in mono" id="totpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="6 digit"></label>
         <button class="btn dk" id="submit" type="submit" style="width:100%">Masuk</button>
       </form>
       <div class="login-foot">
@@ -147,22 +148,35 @@
       try { usernameEl.focus({ preventScroll: true }); } catch (e) {}
     }
 
+    let twoFactorPending = false;
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
       err.style.display = 'none';
       btn.disabled = true;
       btn.textContent = 'Memeriksa…';
       try {
+        const body = {
+          username: document.getElementById('username').value,
+          password: document.getElementById('password').value
+        };
+        if (twoFactorPending) body.totp = document.getElementById('totpCode').value.trim();
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            username: document.getElementById('username').value,
-            password: document.getElementById('password').value
-          })
+          body: JSON.stringify(body)
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Gagal masuk');
+        if (data.requires2fa) {
+          twoFactorPending = true;
+          document.getElementById('totpField').style.display = '';
+          btn.disabled = false;
+          btn.textContent = 'Verifikasi & Masuk';
+          err.textContent = 'Akun ini memakai 2FA — masukkan kode 6 digit dari aplikasi authenticator Anda.';
+          err.style.display = 'block';
+          document.getElementById('totpCode').focus();
+          return;
+        }
         location.href = '/';
       } catch (ex) {
         err.textContent = ex.message;

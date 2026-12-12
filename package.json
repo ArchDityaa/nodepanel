@@ -39,6 +39,7 @@
     "express": "^4.21.2",
     "http-proxy": "^1.18.1",
     "node-cron": "^3.0.3",
+    "qrcode": "^1.5.4",
     "ws": "^8.18.0"
   },
   "optionalDependencies": {

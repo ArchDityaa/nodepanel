@@ -108,6 +108,35 @@ function openDb(dataDir) {
   addColumn('apps', 'owner_id', 'owner_id TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS idx_apps_owner ON apps(owner_id);');
 
+  // --- Fase C (subusers per server) + F (2FA, API key, batas backup per server) ---
+  addColumn('users', 'totp_secret', 'totp_secret TEXT');
+  addColumn('users', 'totp_enabled', 'totp_enabled INTEGER NOT NULL DEFAULT 0');
+  addColumn('apps', 'backup_limit', 'backup_limit INTEGER NOT NULL DEFAULT 0');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS app_members (
+      app_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      permissions TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (app_id, user_id),
+      FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_app_members_user ON app_members(user_id);
+    CREATE TABLE IF NOT EXISTS api_keys (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      prefix TEXT NOT NULL,
+      key_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
+    CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
+  `);
+
   const tx = (fn) => {
     db.exec('BEGIN');
     try {

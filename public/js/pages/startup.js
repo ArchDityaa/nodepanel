@@ -86,7 +86,8 @@ export async function mount(root) {
               <label class="fld"><span class="fl">Memori (MiB)</span><input class="in mono" id="fMem" type="number" min="64" value="${app.mem_limit}"></label>
               <label class="fld"><span class="fl">Disk (MiB)</span><input class="in mono" id="fDisk" type="number" min="64" value="${app.disk_limit}"></label>
             </div>
-            <p class="tiny muted" style="margin:0">Batas dipakai untuk indikator dan peringatan di dashboard. Pembatasan keras memerlukan cgroup (root).</p>
+            <label class="fld" style="margin-top:12px"><span class="fl">Maks backup server ini (0 = ikuti global panel)</span><input class="in mono" id="fBackupLimit" type="number" min="0" max="1000" value="${Number(app.backup_limit) || 0}"></label>
+            <p class="tiny muted" style="margin:0">CPU/RAM ditegakkan lewat cgroup sejak P1; disk dan backup dipantau panel.</p>
           </div>
           <div class="card">
             <div class="ch"><h2>Runtime Node.js</h2><span class="tiny muted">${installed.length} terpasang</span></div>
@@ -189,6 +190,7 @@ export async function mount(root) {
       cpu_limit: Number(get('fCpu').value),
       mem_limit: Number(get('fMem').value),
       disk_limit: Number(get('fDisk').value),
+      backup_limit: Math.max(0, Math.floor(Number(get('fBackupLimit')?.value) || 0)),
       auto_start: get('fAutoStart').classList.contains('on'),
       auto_restart: get('fAutoRestart').classList.contains('on'),
       public: get('fPublic').classList.contains('on'),

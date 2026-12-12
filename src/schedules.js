@@ -12,7 +12,7 @@ const KINDS = {
   command: 'Perintah kustom',
 };
 
-function createSchedules({ db, manager, backups, audit, getSetting, broadcast, sandbox }) {
+function createSchedules({ db, manager, backups, audit, getSetting, broadcast, sandbox, canAccess: canAccessExternal }) {
   const jobs = new Map();
   let ticker = null;
 
@@ -20,14 +20,15 @@ function createSchedules({ db, manager, backups, audit, getSetting, broadcast, s
     return db.prepare('SELECT * FROM apps WHERE id = ?').get(appId);
   }
 
-  function canAccess(user, app) {
+  function canAccess(user, app, perm = 'schedules') {
     if (!app) return false;
-    if (!user || user.role === 'admin') return true;
-    return !!app.owner_id && app.owner_id === user.id;
+    if (canAccessExternal) return canAccessExternal(user, app, perm);
+    if (!user || user.role === 'admin' || app.owner_id === user.id) return true;
+    return false;
   }
 
-  function assertAccess(user, app) {
-    if (app && user && !canAccess(user, app)) {
+  function assertAccess(user, app, perm = 'schedules') {
+    if (app && user && !canAccess(user, app, perm)) {
       const err = new Error('Aplikasi tidak ditemukan.');
       err.status = 404;
       throw err;
@@ -51,9 +52,10 @@ function createSchedules({ db, manager, backups, audit, getSetting, broadcast, s
     } else if (user && user.role !== 'admin') {
       rows = db
         .prepare(
-          'SELECT s.*, a.name AS app_name, a.slug AS app_slug FROM schedules s JOIN apps a ON a.id = s.app_id WHERE a.owner_id = ? ORDER BY s.created_at ASC'
+          'SELECT s.*, a.name AS app_name, a.slug AS app_slug, a.owner_id AS app_owner_id FROM schedules s JOIN apps a ON a.id = s.app_id ORDER BY s.created_at ASC'
         )
-        .all(user.id);
+        .all()
+        .filter((r) => canAccess(user, { id: r.app_id, owner_id: r.app_owner_id }, 'schedules'));
     } else {
       rows = db
         .prepare(

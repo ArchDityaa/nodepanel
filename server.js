@@ -38,17 +38,35 @@ const { db, getSetting, setSetting, allSettings } = openDb(DATA_DIR);
 
 let wss = null;
 
-// --- Visibilitas per pemilik untuk broadcast WebSocket ---
+// --- Visibilitas per pemilik/anggota untuk broadcast WebSocket ---
 function visibleSlugs(user) {
   if (!user) return new Set();
   if (user.role === 'admin') return null; // semua
-  return new Set(db.prepare('SELECT slug FROM apps WHERE owner_id = ?').all(user.id).map((r) => r.slug));
+  return new Set(
+    db
+      .prepare(
+        `SELECT a.slug FROM apps a LEFT JOIN app_members m ON m.app_id = a.id AND m.user_id = ?
+         WHERE a.owner_id = ? OR m.user_id IS NOT NULL`
+      )
+      .all(user.id, user.id)
+      .map((r) => r.slug)
+  );
 }
 function canSeeSlug(user, slug) {
   if (!user || !slug) return false;
   if (user.role === 'admin') return true;
-  const row = db.prepare('SELECT owner_id FROM apps WHERE slug = ?').get(slug);
-  return !!row && row.owner_id === user.id;
+  const row = db.prepare('SELECT id, owner_id FROM apps WHERE slug = ?').get(slug);
+  if (!row) return false;
+  if (row.owner_id === user.id) return true;
+  return !!db.prepare('SELECT 1 FROM app_members WHERE app_id = ? AND user_id = ?').get(row.id, user.id);
+}
+function canSeeAppId(user, appId) {
+  if (!user || !appId) return false;
+  if (user.role === 'admin') return true;
+  const row = db.prepare('SELECT owner_id FROM apps WHERE id = ?').get(appId);
+  if (!row) return false;
+  if (row.owner_id === user.id) return true;
+  return !!db.prepare('SELECT 1 FROM app_members WHERE app_id = ? AND user_id = ?').get(appId, user.id);
 }
 function pickBySlugs(obj, slugs) {
   if (!slugs) return obj || {};
@@ -73,14 +91,13 @@ function eventForUser(event, user) {
     case 'audit': {
       const appId = event.entry?.app_id;
       if (!appId) return null;
-      const row = db.prepare('SELECT owner_id FROM apps WHERE id = ?').get(appId);
-      return row && row.owner_id === user.id ? event : null;
+      return canSeeAppId(user, appId) ? event : null;
     }
     case 'schedule-run': {
       const row = db
-        .prepare('SELECT a.owner_id AS owner_id FROM schedules s JOIN apps a ON a.id = s.app_id WHERE s.id = ?')
+        .prepare('SELECT a.id AS app_id FROM schedules s JOIN apps a ON a.id = s.app_id WHERE s.id = ?')
         .get(event.id);
-      return row && row.owner_id === user.id ? event : null;
+      return row && canSeeAppId(user, row.app_id) ? event : null;
     }
     case 'stats': {
       const slugs = visibleSlugs(user);
@@ -135,10 +152,26 @@ const apps = createApps({
 });
 const files = createFiles({ appsDir: path.join(DATA_DIR, 'apps') });
 const backups = createBackups({ db, dataDir: DATA_DIR, manager, audit, getSetting });
-const schedules = createSchedules({ db, manager, backups, audit, getSetting, broadcast, sandbox });
+const schedules = createSchedules({
+  db,
+  manager,
+  backups,
+  audit,
+  getSetting,
+  broadcast,
+  sandbox,
+  canAccess: (u, a, p) => apps.canAccess(u, a, p),
+});
 const auth = createAuth(db);
 const proxy = createProxy({ db, auth });
-const ptyManager = createPtyManager({ db, dataDir: DATA_DIR, runtimes, audit, sandbox });
+const ptyManager = createPtyManager({
+  db,
+  dataDir: DATA_DIR,
+  runtimes,
+  audit,
+  sandbox,
+  canAccess: (u, a, p) => apps.canAccess(u, a, p),
+});
 
 // --- Masa aktif pembeli: suspend saat habis, purge aplikasi setelah masa tenggang ---
 const DAY_MS = 86400000;

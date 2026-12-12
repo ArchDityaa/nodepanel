@@ -21,6 +21,7 @@ const APP_PAGES = new Set([
   'backup',
   'jaringan',
   'startup',
+  'anggota',
 ]);
 
 const ADMIN_ONLY_PAGES = new Set(['pengguna', 'node', 'admin']);
@@ -34,6 +35,7 @@ const PAGE_LABEL = {
   jadwal: 'Jadwal',
   pengguna: 'Pengguna',
   backup: 'Backup',
+  anggota: 'Anggota Server',
   jaringan: 'Jaringan',
   startup: 'Startup',
   pengaturan: 'Pengaturan',
@@ -60,6 +62,7 @@ const NAV = [
       ['database', 'Database', 'database'],
       ['jadwal', 'Jadwal', 'clock'],
       ['backup', 'Backup', 'backup'],
+      ['anggota', 'Anggota Server', 'users'],
       ['jaringan', 'Jaringan', 'network'],
     ],
   },
@@ -98,13 +101,14 @@ const PAGE_MODULES = {
   jadwal: () => import('./pages/schedules.js?v=2'),
   pengguna: () => import('./pages/users.js'),
   backup: () => import('./pages/backups.js?v=2'),
+  anggota: () => import('./pages/anggota.js?v=1'),
   jaringan: () => import('./pages/network.js'),
-  startup: () => import('./pages/startup.js?v=2'),
-  pengaturan: () => import('./pages/settings.js'),
+  startup: () => import('./pages/startup.js?v=3'),
+  pengaturan: () => import('./pages/settings.js?v=2'),
   server: () => import('./pages/servers.js?v=3'),
   node: () => import('./pages/nodes.js'),
   template: () => import('./pages/templates.js'),
-  admin: () => import('./pages/admin.js'),
+  admin: () => import('./pages/admin.js?v=2'),
 };
 
 let currentCleanup = null;

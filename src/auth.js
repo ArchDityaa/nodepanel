@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const { verifyPassword, hashPassword, randomId } = require('./util');
+const totpModule = require('./totp');
 
 const COOKIE = 'np_session';
 const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
@@ -71,8 +72,31 @@ function createAuth(db) {
     };
   }
 
+  // API key (Bearer npk_...) sebagai alternatif sesi: hash SHA-256 disimpan.
+  function apiKeyUser(req) {
+    const header = req.headers.authorization || '';
+    if (!header.startsWith('Bearer ')) return null;
+    const key = header.slice(7).trim();
+    if (!key.startsWith('npk_') || key.length < 20) return null;
+    const hash = crypto.createHash('sha256').update(key).digest('hex');
+    const row = db
+      .prepare(
+        `SELECT k.id AS key_id, k.last_used_at, u.id, u.username, u.name, u.role, u.expires_at, u.suspended_at
+         FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.key_hash = ?`
+      )
+      .get(hash);
+    if (!row) return null;
+    const user = { id: row.id, username: row.username, name: row.name, role: row.role, expires_at: row.expires_at || null, suspended_at: row.suspended_at || null };
+    if (accountExpired(user)) return null;
+    const last = row.last_used_at ? Date.parse(row.last_used_at) : 0;
+    if (!Number.isFinite(last) || Date.now() - last > 60000) {
+      try { db.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?').run(new Date().toISOString(), row.key_id); } catch {}
+    }
+    return { ...user, csrf: null, apiKey: true, apiKeyId: row.key_id };
+  }
+
   function attach(req, _res, next) {
-    req.user = sessionUser(req);
+    req.user = apiKeyUser(req) || sessionUser(req);
     next();
   }
 
@@ -90,6 +114,7 @@ function createAuth(db) {
   function requireCsrf(req, res, next) {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
     if (!req.user) return res.status(401).json({ error: 'Sesi berakhir.' });
+    if (req.user.apiKey) return next(); // bearer tidak rentan CSRF
     const token = req.headers['x-csrf-token'];
     if (!token || token !== req.user.csrf) {
       return res.status(403).json({ error: 'Token CSRF tidak valid. Muat ulang halaman.' });
@@ -109,7 +134,7 @@ function createAuth(db) {
     return entry.count > 10;
   }
 
-  function login(req, username, password) {
+  function login(req, username, password, totpCode = '') {
     const ip = req.ip || req.socket?.remoteAddress || 'unknown';
     if (rateLimited(ip)) {
       const err = new Error('Terlalu banyak percobaan masuk. Coba lagi dalam 10 menit.');
@@ -126,6 +151,17 @@ function createAuth(db) {
       const err = new Error('Masa aktif akun ini telah habis. Hubungi administrator untuk memperpanjang.');
       err.status = 403;
       throw err;
+    }
+    // Langkah kedua: kode TOTP bila akun mengaktifkannya.
+    if (user.totp_enabled) {
+      if (!totpCode) {
+        return { requires2fa: true, user: { id: user.id, username: user.username, name: user.name, role: user.role } };
+      }
+      if (!totpModule.verify(user.totp_secret, totpCode)) {
+        const err = new Error('Kode 2FA salah atau sudah kedaluwarsa.');
+        err.status = 401;
+        throw err;
+      }
     }
     const id = crypto.randomBytes(32).toString('hex');
     const csrf = crypto.randomBytes(24).toString('hex');
@@ -341,6 +377,79 @@ function createAuth(db) {
     db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashPassword(newPassword), userId);
   }
 
+  // ---------- 2FA (TOTP) ----------
+  function totpStatus(userId) {
+    const user = db.prepare('SELECT totp_secret, totp_enabled FROM users WHERE id = ?').get(userId);
+    return { enabled: !!user?.totp_enabled, pending: !!user?.totp_secret && !user?.totp_enabled };
+  }
+
+  function setupTotp(userId) {
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+    if (!user) throw Object.assign(new Error('Pengguna tidak ditemukan.'), { status: 404 });
+    const secret = totpModule.generateSecret();
+    db.prepare('UPDATE users SET totp_secret = ?, totp_enabled = 0 WHERE id = ?').run(secret, userId);
+    return {
+      secret,
+      otpauth_url: totpModule.otpauthUrl({ secret, account: user.username }),
+    };
+  }
+
+  function confirmTotp(userId, code) {
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+    if (!user?.totp_secret || !totpModule.verify(user.totp_secret, code)) {
+      const err = new Error('Kode tidak cocok. Pastikan jam perangkat sinkron lalu coba lagi.');
+      err.status = 400;
+      throw err;
+    }
+    db.prepare('UPDATE users SET totp_enabled = 1 WHERE id = ?').run(userId);
+    return { enabled: true };
+  }
+
+  function disableTotp(userId, { code = '', password = '' } = {}) {
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+    if (!user) throw Object.assign(new Error('Pengguna tidak ditemukan.'), { status: 404 });
+    if (user.totp_enabled) {
+      const okCode = code && totpModule.verify(user.totp_secret, code);
+      const okPass = password && verifyPassword(password, user.password);
+      if (!okCode && !okPass) {
+        const err = new Error('Masukkan kode 2FA saat ini atau kata sandi untuk menonaktifkan.');
+        err.status = 401;
+        throw err;
+      }
+    }
+    db.prepare('UPDATE users SET totp_secret = NULL, totp_enabled = 0 WHERE id = ?').run(userId);
+    return { enabled: false };
+  }
+
+  // ---------- API key ----------
+  function createApiKey(userId, name) {
+    const cleanName = String(name || 'API key').trim().slice(0, 60) || 'API key';
+    const secret = `npk_${crypto.randomBytes(24).toString('hex')}`;
+    const hash = crypto.createHash('sha256').update(secret).digest('hex');
+    const id = randomId();
+    const prefix = secret.slice(0, 12);
+    db.prepare('INSERT INTO api_keys (id, user_id, name, prefix, key_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+      id,
+      userId,
+      cleanName,
+      prefix,
+      hash,
+      new Date().toISOString()
+    );
+    return { key: { id, name: cleanName, prefix, created_at: new Date().toISOString() }, secret };
+  }
+
+  function listApiKeys(userId) {
+    return db
+      .prepare('SELECT id, name, prefix, created_at, last_used_at FROM api_keys WHERE user_id = ? ORDER BY created_at DESC')
+      .all(userId);
+  }
+
+  function deleteApiKey(userId, id) {
+    db.prepare('DELETE FROM api_keys WHERE id = ? AND user_id = ?').run(id, userId);
+    return { ok: true };
+  }
+
   return {
     sessionUser,
     attach,
@@ -355,6 +464,13 @@ function createAuth(db) {
     deleteUser,
     changePassword,
     accountExpired,
+    totpStatus,
+    setupTotp,
+    confirmTotp,
+    disableTotp,
+    createApiKey,
+    listApiKeys,
+    deleteApiKey,
   };
 }
 

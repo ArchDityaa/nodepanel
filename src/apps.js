@@ -22,12 +22,68 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
     }
   }
 
-  // Admin melihat semua; operator hanya aplikasi miliknya (owner_id = id-nya).
+  // Izin granul per anggota server (Fase C, meniru subusers Pterodactyl).
+  const APP_PERMISSIONS = [
+    { key: 'console', label: 'Lihat Konsol & log' },
+    { key: 'power', label: 'Start / Stop / Restart / Kill' },
+    { key: 'terminal', label: 'Terminal aplikasi' },
+    { key: 'files.read', label: 'File: baca & unduh' },
+    { key: 'files.write', label: 'File: tulis, unggah, hapus' },
+    { key: 'database', label: 'Database (SQLite)' },
+    { key: 'schedules', label: 'Jadwal (cron)' },
+    { key: 'backups', label: 'Backup & restore' },
+    { key: 'startup', label: 'Startup, limit & pengaturan server' },
+    { key: 'users', label: 'Kelola anggota server' },
+  ];
+  const PERMISSION_KEYS = new Set(APP_PERMISSIONS.map((p) => p.key));
+
+  function parsePermissions(raw) {
+    try {
+      const arr = JSON.parse(raw || '[]');
+      return Array.isArray(arr) ? arr.filter((p) => PERMISSION_KEYS.has(p) || p === '*') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function memberRow(appId, userId) {
+    if (!appId || !userId) return null;
+    return db.prepare('SELECT * FROM app_members WHERE app_id = ? AND user_id = ?').get(appId, userId) || null;
+  }
+
+  function accessOf(user, app) {
+    if (!app) return { role: null, permissions: [] };
+    if (!user || user.role === 'admin') return { role: user ? 'admin' : 'owner', permissions: APP_PERMISSIONS.map((p) => p.key) };
+    if (app.owner_id && app.owner_id === user.id) return { role: 'owner', permissions: APP_PERMISSIONS.map((p) => p.key) };
+    const member = memberRow(app.id, user.id);
+    if (member) return { role: 'member', permissions: parsePermissions(member.permissions) };
+    return { role: null, permissions: [] };
+  }
+
+  // Admin melihat semua; pemilik semua izin; anggota sesuai izinnya.
   // Tanpa konteks user (panggilan internal) dianggap tepercaya.
-  function canAccess(user, app) {
+  // perm=null berarti "punya akses apa pun ke server ini".
+  function canAccess(user, app, perm = null) {
     if (!app) return false;
     if (!user || user.role === 'admin') return true;
-    return !!app.owner_id && app.owner_id === user.id;
+    const access = accessOf(user, app);
+    if (!access.role) return false;
+    if (!perm) return true;
+    return access.permissions.includes('*') || access.permissions.includes(perm);
+  }
+
+  function assertCanManageMembers(actor, app) {
+    if (!actor || actor.role === 'admin') return;
+    if (app.owner_id === actor.id) return;
+    if (canAccess(actor, app, 'users')) return;
+    const err = new Error('Izin mengelola anggota server tidak dimiliki.');
+    err.status = 403;
+    throw err;
+  }
+
+  function validatePermissions(raw) {
+    if (!Array.isArray(raw)) return [];
+    return [...new Set(raw.filter((p) => PERMISSION_KEYS.has(p)))];
   }
 
   function ownerRowOf(app) {
@@ -56,8 +112,9 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
     );
   }
 
-  function decorate(app) {
+  function decorate(app, user = null) {
     if (!app) return null;
+    const access = accessOf(user, app);
     const st = manager.states.get(app.slug);
     const status = st?.status || 'stopped';
     const tunnel = getTunnelUrl();
@@ -90,6 +147,8 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
       address: `localhost:${app.port}`,
       public_url: tunnel ? `${tunnel}/s/${app.slug}/` : '',
       backup_count: backups,
+      my_role: access.role,
+      my_permissions: access.permissions,
     };
   }
 
@@ -97,32 +156,47 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
     const rows =
       !user || user.role === 'admin'
         ? db.prepare('SELECT * FROM apps ORDER BY created_at ASC').all()
-        : db.prepare('SELECT * FROM apps WHERE owner_id = ? ORDER BY created_at ASC').all(user.id);
-    return rows.map(decorate);
+        : db
+            .prepare(
+              `SELECT a.* FROM apps a
+               LEFT JOIN app_members m ON m.app_id = a.id AND m.user_id = ?
+               WHERE a.owner_id = ? OR m.user_id IS NOT NULL
+               ORDER BY a.created_at ASC`
+            )
+            .all(user.id, user.id);
+    return rows.map((row) => decorate(row, user));
   }
 
   function get(slug, user = null) {
-    const app = decorate(db.prepare('SELECT * FROM apps WHERE slug = ?').get(slug));
+    const app = decorate(db.prepare('SELECT * FROM apps WHERE slug = ?').get(slug), user);
     if (!app) return null;
     if (user && !canAccess(user, app)) return null;
     return app;
   }
 
   function getById(id, user = null) {
-    const app = decorate(db.prepare('SELECT * FROM apps WHERE id = ?').get(id));
+    const app = decorate(db.prepare('SELECT * FROM apps WHERE id = ?').get(id), user);
     if (!app) return null;
     if (user && !canAccess(user, app)) return null;
     return app;
   }
 
-  function requireApp(slug, user = null) {
-    const app = get(slug, user);
-    if (!app) {
+  function requireApp(slug, user = null, perm = null) {
+    const raw = db.prepare('SELECT * FROM apps WHERE slug = ?').get(slug);
+    if (!raw) {
       const err = new Error('Aplikasi tidak ditemukan.');
       err.status = 404;
       throw err;
     }
-    return app;
+    if (user && !canAccess(user, raw, perm)) {
+      const access = accessOf(user, raw);
+      const err =
+        perm && access.role
+          ? Object.assign(new Error(`Izin "${perm}" tidak dimiliki untuk server ini.`), { status: 403 })
+          : Object.assign(new Error('Aplikasi tidak ditemukan.'), { status: 404 });
+      throw err;
+    }
+    return decorate(raw, user);
   }
 
   async function uniqueSlug(name) {
@@ -282,6 +356,7 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
       cpu_limit: (v) => Math.max(1, Number(v) || 1),
       mem_limit: (v) => Math.max(64, Number(v) || 1024),
       disk_limit: (v) => Math.max(64, Number(v) || 5120),
+      backup_limit: (v) => Math.max(0, Math.min(1000, Math.floor(Number(v) || 0))),
       owner_id: (v) => {
         if (user?.role !== 'admin') {
           const err = new Error('Hanya administrator yang dapat memindahkan kepemilikan aplikasi.');
@@ -415,6 +490,12 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
 
   async function remove(slug, user) {
     const app = requireApp(slug, user);
+    // Hapus server permanen hanya pemilik/admin — anggota tidak bisa.
+    if (user && user.role !== 'admin' && app.owner_id !== user.id) {
+      const err = new Error('Hanya pemilik server yang dapat menghapus server.');
+      err.status = 403;
+      throw err;
+    }
     await manager.stop(slug, { force: true }).catch(() => {});
     manager.forget(slug);
     db.prepare('DELETE FROM apps WHERE id = ?').run(app.id);
@@ -425,7 +506,122 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
     audit.log({ userId: user?.id, action: 'app.delete', detail: app.name });
   }
 
-  return { list, get, getById, requireApp, canAccess, create, update, install, isInstalling, remove, choosePort, TEMPLATES, appsDir, backupsDir };
+  // ---------- Anggota server (subusers, Fase C) ----------
+  function listMembers(slug, user) {
+    const app = requireApp(slug, user);
+    const rows = db
+      .prepare(
+        `SELECT m.user_id, m.permissions, m.created_at, u.username, u.name, u.role, u.expires_at
+         FROM app_members m JOIN users u ON u.id = m.user_id
+         WHERE m.app_id = ? ORDER BY m.created_at ASC`
+      )
+      .all(app.id);
+    return {
+      app: { id: app.id, slug: app.slug, name: app.name },
+      owner: ownerRowOf(app),
+      my_role: accessOf(user, app).role,
+      can_manage: !user || user.role === 'admin' || app.owner_id === user.id || canAccess(user, app, 'users'),
+      permissions_catalog: APP_PERMISSIONS,
+      members: rows.map((r) => ({
+        user_id: r.user_id,
+        username: r.username,
+        name: r.name,
+        role: r.role,
+        expires_at: r.expires_at,
+        permissions: parsePermissions(r.permissions),
+        created_at: r.created_at,
+      })),
+    };
+  }
+
+  function memberCandidates(slug, user) {
+    const app = requireApp(slug, user);
+    assertCanManageMembers(user, app);
+    const memberIds = new Set(
+      db.prepare('SELECT user_id FROM app_members WHERE app_id = ?').all(app.id).map((r) => r.user_id)
+    );
+    return db
+      .prepare("SELECT id, username, name, role, expires_at FROM users WHERE role = 'operator' ORDER BY username ASC")
+      .all()
+      .filter((u) => u.id !== app.owner_id && !memberIds.has(u.id))
+      .map((u) => ({ ...u, expired: !!(u.expires_at && Number(u.expires_at) < Date.now()) }));
+  }
+
+  function addMember(slug, actor, { username, permissions } = {}) {
+    const app = requireApp(slug, actor);
+    assertCanManageMembers(actor, app);
+    const target = db
+      .prepare('SELECT * FROM users WHERE username = ?')
+      .get(String(username || '').trim().toLowerCase());
+    if (!target) {
+      const err = new Error('Pengguna tidak ditemukan.');
+      err.status = 404;
+      throw err;
+    }
+    if (target.id === app.owner_id) {
+      const err = new Error('Pemilik server tidak perlu ditambahkan sebagai anggota.');
+      err.status = 400;
+      throw err;
+    }
+    if (target.role === 'admin') {
+      const err = new Error('Administrator sudah memiliki akses penuh ke semua server.');
+      err.status = 400;
+      throw err;
+    }
+    if (memberRow(app.id, target.id)) {
+      const err = new Error('Pengguna ini sudah menjadi anggota server.');
+      err.status = 409;
+      throw err;
+    }
+    const perms = validatePermissions(permissions);
+    const now = new Date().toISOString();
+    db.prepare('INSERT INTO app_members (app_id, user_id, permissions, created_at) VALUES (?, ?, ?, ?)').run(
+      app.id,
+      target.id,
+      JSON.stringify(perms),
+      now
+    );
+    audit.log({ appId: app.id, userId: actor?.id, action: 'app.member.add', detail: `${target.username}: ${perms.join(',')}` });
+    return { user_id: target.id, username: target.username, name: target.name, permissions: perms, created_at: now };
+  }
+
+  function updateMember(slug, actor, targetUserId, permissions) {
+    const app = requireApp(slug, actor);
+    assertCanManageMembers(actor, app);
+    if (actor && actor.role !== 'admin' && app.owner_id !== actor.id && actor.id === targetUserId) {
+      const err = new Error('Anggota tidak dapat mengubah izinnya sendiri.');
+      err.status = 403;
+      throw err;
+    }
+    if (!memberRow(app.id, targetUserId)) {
+      const err = new Error('Anggota tidak ditemukan.');
+      err.status = 404;
+      throw err;
+    }
+    const perms = validatePermissions(permissions);
+    db.prepare('UPDATE app_members SET permissions = ? WHERE app_id = ? AND user_id = ?').run(
+      JSON.stringify(perms),
+      app.id,
+      targetUserId
+    );
+    audit.log({ appId: app.id, userId: actor?.id, action: 'app.member.update', detail: `${targetUserId}: ${perms.join(',')}` });
+    return { user_id: targetUserId, permissions: perms };
+  }
+
+  function removeMember(slug, actor, targetUserId) {
+    const app = requireApp(slug, actor);
+    assertCanManageMembers(actor, app);
+    if (!memberRow(app.id, targetUserId)) {
+      const err = new Error('Anggota tidak ditemukan.');
+      err.status = 404;
+      throw err;
+    }
+    db.prepare('DELETE FROM app_members WHERE app_id = ? AND user_id = ?').run(app.id, targetUserId);
+    audit.log({ appId: app.id, userId: actor?.id, action: 'app.member.remove', detail: targetUserId });
+    return { ok: true };
+  }
+
+  return { list, get, getById, requireApp, canAccess, accessOf, create, update, install, isInstalling, remove, listMembers, memberCandidates, addMember, updateMember, removeMember, APP_PERMISSIONS, choosePort, TEMPLATES, appsDir, backupsDir };
 }
 
 module.exports = { createApps };
