@@ -90,8 +90,8 @@ function visibleNavGroups() {
 }
 
 const PAGE_MODULES = {
-  beranda: () => import('./pages/beranda.js'),
-  konsol: () => import('./pages/console.js?v=5'),
+  beranda: () => import('./pages/beranda.js?v=2'),
+  konsol: () => import('./pages/console.js?v=6'),
   terminal: () => import('./pages/terminal.js?v=2'),
   file: () => import('./pages/files.js?v=3'),
   database: () => import('./pages/database.js?v=2'),

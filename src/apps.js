@@ -8,6 +8,10 @@ const { getTemplate, TEMPLATES } = require('./templates');
 function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSetting, sandbox }) {
   const appsDir = ensureDir(path.join(dataDir, 'apps'));
   const backupsDir = ensureDir(path.join(dataDir, 'backups'));
+  // Satu instalasi npm per aplikasi dalam satu waktu: dua npm bersamaan di
+  // node_modules yang sama merusak pohon (ENOTEMPTY/reify) — penyebab
+  // "install selesai tapi dependensi kosong" yang pernah terjadi.
+  const installing = new Map();
 
   function settingInt(key, fallback) {
     try {
@@ -314,8 +318,51 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
     return get(slug, user);
   }
 
-  function install(slug, user) {
+  // Lockfile rusak = entri paket di package-lock.json kosong/tak berversi
+  // padahal paketnya dideklarasikan, atau folder node_modules-nya tidak
+  // punya package.json. npm tidak selalu pulih sendiri dari kondisi ini
+  // (install berakhir kode 0 tetapi paket tetap kosong), jadi panel
+  // membersihkan lockfile + folder kosong itu sebelum install berikutnya.
+  function repairDamagedLock(app, appRoot) {
+    if (app.package_manager !== 'npm') return false;
+    try {
+      // Pakai deteksi dependensi panel (termasuk cek file utama paket):
+      // paket yang folder/package.json-nya ada tetapi filenya hilang
+      // setelah install gagal di tengah juga termasuk rusak.
+      const damaged = manager.dependencyStatus(app.slug).missing;
+      if (!damaged.length) return false;
+      manager.append(
+        app.slug,
+        `[npm] Lockfile/instalasi sebelumnya rusak (${damaged.join(', ')}). Membersihkan package-lock.json dan folder kosong terkait…`,
+        'npm'
+      );
+      fs.rmSync(path.join(appRoot, 'package-lock.json'), { force: true });
+      for (const dep of damaged) {
+        fs.rmSync(path.join(appRoot, 'node_modules', ...dep.split('/')), { recursive: true, force: true });
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function install(slug, user, opts = {}) {
     const app = requireApp(slug, user);
+    if (installing.has(slug)) {
+      manager.append(slug, '[daemon] Instalasi sudah berjalan — permintaan install kedua diabaikan.', 'daemon');
+      return installing.get(slug);
+    }
+    const promise = runInstall(app, user, opts).finally(() => installing.delete(slug));
+    installing.set(slug, promise);
+    return promise;
+  }
+
+  function isInstalling(slug) {
+    return installing.has(slug);
+  }
+
+  function runInstall(app, user, opts = {}) {
+    const slug = app.slug;
     return new Promise(async (resolve, reject) => {
       let runtime;
       try {
@@ -336,6 +383,13 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
         COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
         HOME: appRoot,
       };
+      if (opts.clean) {
+        manager.append(slug, '[npm] Install ulang BERSIH: menghapus node_modules dan package-lock.json…', 'npm');
+        fs.rmSync(path.join(appRoot, 'node_modules'), { recursive: true, force: true });
+        fs.rmSync(path.join(appRoot, 'package-lock.json'), { force: true });
+      } else {
+        repairDamagedLock(app, appRoot);
+      }
       manager.append(slug, `[${pm}] $ ${pm} install`, 'pm');
       const wrapped = sandbox
         ? sandbox.wrapShell({ app, command: cmd, env: installEnv, appRoot, uniqueUnit: true })
@@ -371,7 +425,7 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
     audit.log({ userId: user?.id, action: 'app.delete', detail: app.name });
   }
 
-  return { list, get, getById, requireApp, canAccess, create, update, install, remove, choosePort, TEMPLATES, appsDir, backupsDir };
+  return { list, get, getById, requireApp, canAccess, create, update, install, isInstalling, remove, choosePort, TEMPLATES, appsDir, backupsDir };
 }
 
 module.exports = { createApps };

@@ -122,27 +122,50 @@ export async function mount(root) {
       }`;
   }
 
-  async function installAndStart(slug) {
-    await api(`/api/apps/${encodeURIComponent(slug)}/install`, { method: 'POST', body: {} });
-    toast('Menginstall dependensi… pantau Konsol untuk progres.', 'ok');
-    const deadline = Date.now() + 180000;
-    let installed = false;
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 1500));
+  async function installAndStart(slug, clean = false) {
+    const enc = encodeURIComponent(slug);
+    const npmDoneCount = async () => {
       try {
-        const st = await api(`/api/apps/${encodeURIComponent(slug)}/dependencies`);
+        const data = await api(`/api/apps/${enc}/logs?limit=300`);
+        return (data.lines || []).filter((l) => /\[npm\] Selesai dengan kode/.test(String(l?.text ?? l ?? ''))).length;
+      } catch {
+        return 0;
+      }
+    };
+    const baseDone = await npmDoneCount();
+    const started = await api(`/api/apps/${enc}/install`, { method: 'POST', body: clean ? { clean: true } : {} });
+    toast(
+      started?.alreadyRunning
+        ? 'Instalasi sudah berjalan — menunggu selesai…'
+        : clean
+          ? 'Install ulang bersih dimulai… pantau Konsol untuk progres.'
+          : 'Menginstall dependensi… pantau Konsol untuk progres.',
+      'ok'
+    );
+    const deadline = Date.now() + 600000;
+    let lastMissing = [];
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 2000));
+      let st = null;
+      try {
+        st = await api(`/api/apps/${enc}/dependencies`);
+        lastMissing = st.missing || [];
         if (st.installed) {
-          installed = true;
-          break;
+          await api(`/api/apps/${enc}/start`, { method: 'POST', body: {} });
+          return true;
         }
       } catch {}
+      if ((await npmDoneCount()) > baseDone && st && !st.installed) {
+        if (!clean) {
+          toast(`Instalasi selesai sebagian — masih kosong: ${lastMissing.join(', ')}. Mencoba install ulang bersih…`, 'err');
+          return installAndStart(slug, true);
+        }
+        toast(`Install bersih pun belum lengkap: ${lastMissing.join(', ')}. Periksa log di Konsol.`, 'err');
+        return false;
+      }
     }
-    if (!installed) {
-      toast('Instalasi belum selesai. Periksa log di Konsol.', 'err');
-      return false;
-    }
-    await api(`/api/apps/${encodeURIComponent(slug)}/start`, { method: 'POST', body: {} });
-    return true;
+    toast(`Instalasi belum selesai dalam 10 menit${lastMissing.length ? ' — masih kosong: ' + lastMissing.join(', ') : ''}. Periksa log di Konsol.`, 'err');
+    return false;
   }
 
   async function handleClick(e) {

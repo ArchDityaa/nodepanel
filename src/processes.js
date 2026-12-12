@@ -1,8 +1,13 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { builtinModules } = require('node:module');
 const { spawn } = require('node:child_process');
 const { ensureDir, parseEnv, tailFile } = require('./util');
+
+// Nama modul bawaan Node (crypto, path, child_process, dst) tidak pernah
+// perlu ada di node_modules — require() selalu memprioritaskan builtin.
+const BUILTIN_MODULES = new Set(builtinModules.flatMap((m) => [m, m.replace(/^node:/, '')]));
 
 function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSetting, sandbox }) {
   const logsDir = ensureDir(path.join(dataDir, 'logs'));
@@ -147,14 +152,48 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
     } catch {
       return { dependencies: [], missing: [] };
     }
-    const deps = Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) }).filter(Boolean);
+    const specs = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+    const deps = Object.keys(specs).filter(Boolean);
     // Yarn Plug'n'Play tidak memakai node_modules konvensional.
     if (fs.existsSync(path.join(root, '.pnp.cjs')) || fs.existsSync(path.join(root, '.pnp.loader.mjs'))) {
       return { dependencies: deps, missing: [] };
     }
-    const missing = deps.filter(
-      (name) => !fs.existsSync(path.join(root, 'node_modules', ...name.split('/'), 'package.json'))
-    );
+    // Paket alias npm ("nama": "npm:paket-asli@x") terinstall di folder
+    // nama aliasnya, tetapi terima juga folder nama aslinya.
+    // Cukup adanya folder/package.json tidak cukup: instalasi yang pernah
+    // gagal di tengah bisa menyisakan package.json tanpa file utama
+    // (bot lalu crash MODULE_NOT_FOUND) — jadi verifikasi file `main`.
+    const installedPkg = (name) => {
+      const dir = path.join(root, 'node_modules', ...name.split('/'));
+      let pkg;
+      try {
+        pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+      } catch {
+        return false;
+      }
+      if (!pkg.main) return true; // paket exports-only / tanpa main konvensional
+      const mainRel = String(pkg.main).replace(/^\.\//, '');
+      const candidates = [mainRel, `${mainRel}.js`, `${mainRel}.cjs`, `${mainRel}.mjs`, path.join(mainRel, 'index.js')];
+      return candidates.some((c) => {
+        try {
+          return fs.statSync(path.join(dir, c)).isFile();
+        } catch {
+          return false;
+        }
+      });
+    };
+    const missing = deps.filter((name) => {
+      if (BUILTIN_MODULES.has(name)) return false;
+      if (installedPkg(name)) return false;
+      const spec = String(specs[name] || '');
+      if (spec.startsWith('npm:')) {
+        let target = spec.slice(4);
+        const at = target.lastIndexOf('@');
+        if (at > 0) target = target.slice(0, at);
+        if (target && target !== name && installedPkg(target)) return false;
+      }
+      return true;
+    });
     return { dependencies: deps, missing };
   }
 

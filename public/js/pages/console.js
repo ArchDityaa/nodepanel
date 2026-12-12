@@ -726,40 +726,53 @@ export async function mount(root, { refreshChrome } = {}) {
             { label: 'Mulai juga', onClick: () => done('force') },
             { label: 'Install saja', onClick: () => done('install') },
             { label: 'Install & Mulai', cls: 'dk', onClick: () => done('install-start') },
+            { label: 'Install Ulang Bersih & Mulai', onClick: () => done('clean-start') },
           ],
           onClose: () => done('cancel'),
         });
       });
 
-    const waitForDeps = async () => {
+    // Mengembalikan true | 'incomplete' | false.
+    // 'incomplete' = npm selesai kode 0 tetapi dependensi masih kosong
+    // (lockfile rusak dari install yang pernah gagal di tengah).
+    const waitForDeps = async (clean = false) => {
       try {
-        await api(`/api/apps/${current.slug}/install`, { method: 'POST', body: {} });
+        const started = await api(`/api/apps/${current.slug}/install`, { method: 'POST', body: clean ? { clean: true } : {} });
+        if (started?.alreadyRunning) {
+          toast('Instalasi sudah berjalan — menunggu yang itu selesai…', 'ok');
+        } else {
+          toast(clean ? 'Install ulang bersih dimulai… pantau progres di Konsol.' : 'Menginstall dependensi… pantau progres di Konsol.', 'ok');
+        }
       } catch (err) {
         toast(err.message, 'err');
         return false;
       }
-      toast('Menginstall dependensi… pantau progres di Konsol.', 'ok');
       const npmDone = () =>
         logEntries.filter((l) => /\[npm\] Selesai dengan kode/.test(String(l?.text ?? l ?? '')));
       const baseDone = npmDone().length;
-      const deadline = Date.now() + 180000;
+      const deadline = Date.now() + 600000;
       while (Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 1500));
+        await new Promise((r) => setTimeout(r, 2000));
+        let st = null;
+        try {
+          st = await api(`/api/apps/${current.slug}/dependencies`);
+          if (st.installed) return true;
+        } catch {}
         const dones = npmDone();
         if (dones.length > baseDone) {
           const last = String(dones[dones.length - 1]?.text ?? dones[dones.length - 1] ?? '');
           const code = (last.match(/kode (\d+)/) || [])[1];
           if (code && code !== '0') {
-            toast('Instalasi dependensi gagal. Periksa log Konsol.', 'err');
+            toast('Instalasi dependensi gagal (npm keluar kode ' + code + '). Periksa log Konsol.', 'err');
             return false;
           }
+          if (code === '0' && st && !st.installed) {
+            toast(`Instalasi tampak selesai tetapi masih kosong: ${(st.missing || []).join(', ')}`, 'err');
+            return 'incomplete';
+          }
         }
-        try {
-          const st = await api(`/api/apps/${current.slug}/dependencies`);
-          if (st.installed) return true;
-        } catch {}
       }
-      toast('Instalasi belum selesai dalam 3 menit. Periksa log Konsol.', 'err');
+      toast('Instalasi belum selesai dalam 10 menit. Periksa log Konsol — instalasi mungkin masih berjalan di latar belakang.', 'err');
       return false;
     };
 
@@ -777,9 +790,16 @@ export async function mount(root, { refreshChrome } = {}) {
             } catch (e2) {
               toast(e2.message, 'err');
             }
-          } else if (choice === 'install' || choice === 'install-start') {
-            const ok = await waitForDeps();
-            if (ok && choice === 'install-start') {
+          } else if (choice === 'install' || choice === 'install-start' || choice === 'clean-start') {
+            let ok = await waitForDeps(choice === 'clean-start');
+            if (ok === 'incomplete' && choice !== 'clean-start') {
+              const redo = await confirmDialog(
+                'Instalasi selesai tetapi sebagian dependensi masih kosong — biasanya karena lockfile rusak dari install sebelumnya yang gagal di tengah. Install ulang bersih akan menghapus node_modules dan package-lock.json lalu memasang semuanya dari nol. Lanjutkan?',
+                { title: 'Dependensi belum lengkap', okLabel: 'Install Ulang Bersih' }
+              );
+              if (redo) ok = await waitForDeps(true);
+            }
+            if (ok === true && choice !== 'install') {
               try {
                 await api(`/api/apps/${current.slug}/${action}`, { method: 'POST', body: {} });
                 toast(`Perintah ${action} dikirim`, 'ok');

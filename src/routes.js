@@ -432,8 +432,10 @@ function createRoutes(ctx) {
     '/api/apps/:slug/install',
     wrap(async (req, res) => {
       apps.requireApp(req.params.slug, req.user);
-      res.json({ started: true });
-      apps.install(req.params.slug, req.user).catch(() => {});
+      const alreadyRunning = apps.isInstalling(req.params.slug);
+      const clean = !!(req.body && req.body.clean === true);
+      res.json({ started: true, alreadyRunning, clean });
+      apps.install(req.params.slug, req.user, { clean }).catch(() => {});
     })
   );
 
