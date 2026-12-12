@@ -117,10 +117,14 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
         audit.log({ action: 'tunnel.connect', detail: url });
         if (manual) audit.log({ action: 'tunnel.start', detail: modeLabel });
       } catch (err) {
-        const detail = String(err.stderr || err.message || err).split('\n').filter(Boolean).slice(-2).join(' ');
+        const out = String(err.stderr || err.stdout || err.message || err);
+        const url = out.match(/https:\/\/login\.tailscale\.com\/\S+/)?.[0] || '';
+        const detail = url
+          ? `Funnel belum diaktifkan di tailnet. Aktifkan sekali di ${url}`
+          : String(out || '').split('\n').filter(Boolean).slice(-2).join(' ');
         update({
           status: 'error',
-          error: `Tailscale Funnel gagal: ${detail} — pastikan sudah login (\`tailscale up\`) dan daemon berjalan.`,
+          error: `Tailscale Funnel gagal: ${detail}${url ? '' : ' — pastikan sudah login (`tailscale up`) dan daemon berjalan.'}`,
         });
       }
       return publicState();
