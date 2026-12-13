@@ -34,7 +34,8 @@
   <a href="#mulai-cepat-dan-konfigurasi">Mulai Cepat</a> ·
   <a href="#panduan-operasional-dan-produksi">Operasional</a> ·
   <a href="#referensi-teknis-mendalam">Referensi API &amp; DB</a> ·
-  <a href="#troubleshooting">Troubleshooting</a>
+  <a href="#troubleshooting">Troubleshooting</a> ·
+  <a href="#pembuat--developer">Developer</a>
 </p>
 
 </div>
@@ -742,6 +743,34 @@ git checkout -b feat/nama-fitur
 git commit -m "feat: deskripsi singkat perubahan"
 git push origin feat/nama-fitur
 ```
+
+## Pembuat & Developer
+
+NodePanel dibuat dan dirawat oleh dua developer berikut. Kontribusi tercatat berdasarkan riwayat commit di [`ArchDityaa/nodepanel`](https://github.com/ArchDityaa/nodepanel).
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="https://avatars.githubusercontent.com/u/207887164?v=4" width="96" height="96" style="border-radius:50%" alt="Avatar ArchDityaa">
+      <br><br>
+      <b>NPX Rdityaa</b> (<a href="https://github.com/ArchDityaa">@ArchDityaa</a>)
+      <br><sub>Pembuat &amp; maintainer — arsitektur panel, process engine, terminal PTY, dan seluruh fitur inti.</sub>
+      <br><sub>32 kontribusi</sub>
+      <br><br>
+      <a href="https://github.com/ArchDityaa"><img alt="Profil GitHub ArchDityaa" src="https://img.shields.io/badge/GitHub-ArchDityaa-504B38?style=flat-square&logo=github&logoColor=F8F3D9"></a>
+      <a href="https://github.com/ArchDityaa/nodepanel"><img alt="Repo NodePanel" src="https://img.shields.io/badge/Repo-nodepanel-5F5A45?style=flat-square&logo=github&logoColor=white"></a>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="https://avatars.githubusercontent.com/u/182277486?v=4" width="96" height="96" style="border-radius:50%" alt="Avatar syaaikoo">
+      <br><br>
+      <b>Airaa Cheisyaa</b> (<a href="https://github.com/syaaikoo">@syaaikoo</a>)
+      <br><sub>Kontributor awal — fondasi awal panel &amp; perbaikan awal. Surabaya, Jawa Timur.</sub>
+      <br><sub>6 kontribusi</sub>
+      <br><br>
+      <a href="https://github.com/syaaikoo"><img alt="Profil GitHub syaaikoo" src="https://img.shields.io/badge/GitHub-syaaikoo-504B38?style=flat-square&logo=github&logoColor=F8F3D9"></a>
+    </td>
+  </tr>
+</table>
 
 <p align="center"><img src="docs/assets/divider.svg" alt="" width="100%"></p>
 
