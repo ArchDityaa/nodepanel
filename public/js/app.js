@@ -468,8 +468,12 @@ function closePopups(except = null) {
   });
   // Sheet pemilih server (.modal-back) ikut ditutup di jalur generik ini
   // agar tidak ada overlay yatim; state aria tombol disamakan.
-  document.getElementById('srvSwitchPop')?.remove();
-  unlockPageScroll();
+  // Penutupan beranimasi juga berlaku di sini: bila sheet sedang terbuka
+  // tanpa anchor di tangan, buat samar singkat lalu buang — tetap lewat
+  // closeServerSheet agar kunci scroll selalu terbuka.
+  const srvSheet = document.getElementById('srvSwitchPop');
+  if (srvSheet) closeServerSheet(srvSheet, document.getElementById('srvSwitch'));
+  else unlockPageScroll();
   // Samakan state tombol pemicu: popover tertutup = tidak ada yang "tertekan".
   document.getElementById('srvSwitch')?.setAttribute('aria-expanded', 'false');
 }
@@ -512,6 +516,28 @@ function unlockPageScroll() {
   window.scrollTo(0, y);
 }
 
+function closeServerSheet(back, anchor) {
+  // Penutupan beranimasi: mainkan animasi keluar (.srv-closing), lalu
+  // buang elemen & buka kunci scroll saat animasi selesai.
+  // - animationend pada backdrop = jalur normal.
+  // - Penjaga 450ms: bila animationend tak pernah datang (animasi
+  //   dimatikan prefers-reduced-motion, tab tak terlihat, dll), elemen
+  //   tetap dibuang agar sheet tak pernah nyangkut terbuka.
+  // - Idempoten: panggilan kedua saat animasi berjalan diabaikan.
+  if (!back || back.dataset.closing) return;
+  back.dataset.closing = '1';
+  const done = () => {
+    back.remove();
+    unlockPageScroll();
+    if (anchor) anchor.setAttribute('aria-expanded', 'false');
+  };
+  back.addEventListener('animationend', (e) => {
+    if (e.target === back) done();
+  }, { once: true });
+  setTimeout(done, 450);
+  window.requestAnimationFrame(() => back.classList.add('srv-closing'));
+}
+
 function openServerSwitch(anchor) {
   // ROMBAK TOTAL (ganti mekanisme popover fixed+reposition sebelumnya):
   // pemilih server kini berupa sheet modal viewport (.modal-back z-120,
@@ -521,9 +547,7 @@ function openServerSwitch(anchor) {
   // keberadaan elemen di DOM (toggle), seperti openNotifications.
   const existing = document.getElementById('srvSwitchPop');
   if (existing) {
-    existing.remove();
-    unlockPageScroll();
-    anchor.setAttribute('aria-expanded', 'false');
+    closeServerSheet(existing, anchor);
     return;
   }
   closePopups();
@@ -556,16 +580,12 @@ function openServerSwitch(anchor) {
   document.body.appendChild(back);
   back.addEventListener('click', async (e) => {
     if (e.target === back) {
-      back.remove();
-      unlockPageScroll();
-      anchor.setAttribute('aria-expanded', 'false');
+      closeServerSheet(back, anchor);
       return;
     }
     const item = e.target.closest('[data-slug],[data-action]');
     if (!item) return;
-    back.remove();
-    unlockPageScroll();
-    anchor.setAttribute('aria-expanded', 'false');
+    closeServerSheet(back, anchor);
     if (item.dataset.slug) {
       setActive(item.dataset.slug);
       await route();
@@ -579,9 +599,7 @@ function openServerSwitch(anchor) {
   });
   back.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      back.remove();
-      unlockPageScroll();
-      anchor.setAttribute('aria-expanded', 'false');
+      closeServerSheet(back, anchor);
     }
   });
   back.querySelector('.pop-item')?.focus();
