@@ -1102,7 +1102,16 @@ body.log-full-open { overflow: hidden; }
     margin: 2px 0 4px; font-size: 14px; line-height: 1.55; color: var(--mu);
   }
   .dev-btns { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
-  .dev-btns .btn { width: 100%; justify-content: center; text-align: center; }
+  /* Tombol-tombol ini <a class="btn">: tanpa display:flex, ikon SVG dan teks
+     adalah inline flow biasa — ikon naik setengah baris di atas teks
+     (baseline alignment, gap 0px) dan "justify-content" tak berpengaruh.
+     Jadikan flex row sejajar tengah dengan gap ikon-teks yang nyata. */
+  .dev-btns .btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    gap: 8px; width: 100%; min-height: 48px; padding-inline: 16px;
+    font-size: 15px; line-height: 1.2; white-space: nowrap;
+  }
+  .dev-btns .btn .i { width: 18px; height: 18px; flex: none; }
   .dev-card .kvline { padding-block: 11px; }
   .dev-about .kvline { flex-wrap: wrap; }
   .dev-about .kvline b { overflow-wrap: anywhere; }
