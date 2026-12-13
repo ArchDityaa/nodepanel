@@ -462,20 +462,40 @@ function refreshChrome() {
   }
 }
 
+let srvOpen = false;
+
 function closePopups(except = null) {
   document.querySelectorAll('.pop').forEach((p) => {
     if (p !== except) p.remove();
   });
   // Samakan state tombol pemicu: popover tertutup = tidak ada yang "tertekan".
   document.getElementById('srvSwitch')?.setAttribute('aria-expanded', 'false');
+  srvOpen = false;
 }
 
 function openServerSwitch(anchor) {
+  // Toggle sejati: klik kedua pada tombol yang sama menutup popup.
+  // Penentu toggle-nya flag modul `srvOpen`, BUKAN keberadaan elemen
+  // #srvSwitchPop di DOM maupun aria-expanded: listener penutup luar
+  // (mousedown) membuang elemen dan/atau menyamakan aria SEBELUM click
+  // tiba pada press yang sama. Flag ini TIDAK boleh diubah listener
+  // penutup luar itu — bila diubah di sana, click pada press yang sama
+  // membaca flag "tertutup" dan membuka popup lagi (toggle tak pernah
+  // tercapai). Flag hanya berubah di jalur buka/tutup modul ini, dan
+  // penutup luar harus menyelaraskannya lewat closePopups() bila
+  // menutup karena klik di luar tombol. Urutan di jalur buka penting:
+  // closePopups() me-reset flag, jadi set flag SETELAH memanggilnya.
+  if (srvOpen) {
+    closePopups();
+    return;
+  }
   closePopups();
+  srvOpen = true;
   anchor.setAttribute('aria-expanded', 'true');
   const rect = anchor.getBoundingClientRect();
   const pop = document.createElement('div');
   pop.className = 'pop left';
+  pop.id = 'srvSwitchPop';
   pop.style.minWidth = `${Math.max(280, rect.width)}px`;
   pop.innerHTML = `
     <div class="pop-head"><span>Server</span><span>${state.apps.length}</span></div>
@@ -514,15 +534,40 @@ function openServerSwitch(anchor) {
       navigate('#/server');
     }
   });
+  // Popup berposisi fixed terhadap koordinat saat dibuka. Tanpa
+  // reposition, popup terlepas dari tombol begitu halaman di-scroll
+  // (pill mobile sticky ikut bergerak; sidebar desktop ikut scroll).
+  // Ikuti tombolnya; bersihkan semua listener saat popup ditutup.
+  const place = () => {
+    if (!pop.isConnected) { cleanup(); return; }
+    const r = anchor.getBoundingClientRect();
+    pop.style.left = `${r.left}px`;
+    pop.style.top = `${r.bottom + 8}px`;
+  };
+  const cleanup = () => {
+    document.removeEventListener('mousedown', off);
+    document.removeEventListener('touchend', off);
+    document.removeEventListener('keydown', onKey);
+    window.removeEventListener('scroll', place, true);
+    window.removeEventListener('resize', place);
+  };
+  const off = (ev) => {
+    if (!pop.isConnected) { cleanup(); return; }
+    if (!pop.contains(ev.target) && ev.target !== anchor) {
+      pop.remove();
+      anchor.setAttribute('aria-expanded', 'false');
+      cleanup();
+    }
+  };
+  const onKey = (ev) => {
+    if (ev.key === 'Escape') off(ev);
+  };
   setTimeout(() => {
-    const off = (ev) => {
-      if (!pop.contains(ev.target) && ev.target !== anchor) {
-        pop.remove();
-        anchor.setAttribute('aria-expanded', 'false');
-        document.removeEventListener('mousedown', off);
-      }
-    };
     document.addEventListener('mousedown', off);
+    document.addEventListener('touchend', off);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
   }, 30);
 }
 
