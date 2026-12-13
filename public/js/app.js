@@ -149,8 +149,8 @@ function sidebarHtml() {
   const me = state.user || { name: 'Administrator', role: 'admin' };
   return `
   <aside class="side">
-    <a class="brand" href="#/beranda">${icon('brand', 'width:28px;height:28px')}${esc(state.settings.panel_name || 'NodePanel')}</a>
-    <button class="srv" id="srvSwitch" aria-haspopup="menu">
+    <a class="brand" href="#/beranda" title="Beranda — NodePanel">${icon('brand', 'width:28px;height:28px')}${esc(state.settings.panel_name || 'NodePanel')}</a>
+    <button class="srv" id="srvSwitch" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Ganti server aktif" title="Ganti server aktif">
       <span>Server aktif</span>
       <b>${esc(app ? app.name : me.role !== 'admin' ? 'Belum ada server Anda' : 'Belum ada server')}</b>
       <span>${app ? `Node.js ${esc(app.runtime_version)} · ${esc(app.node?.name || node?.name || 'sg-01')}` : 'Buat server untuk mulai'}</span>
@@ -444,10 +444,13 @@ function closePopups(except = null) {
   document.querySelectorAll('.pop').forEach((p) => {
     if (p !== except) p.remove();
   });
+  // Samakan state tombol pemicu: popover tertutup = tidak ada yang "tertekan".
+  document.getElementById('srvSwitch')?.setAttribute('aria-expanded', 'false');
 }
 
 function openServerSwitch(anchor) {
   closePopups();
+  anchor.setAttribute('aria-expanded', 'true');
   const rect = anchor.getBoundingClientRect();
   const pop = document.createElement('div');
   pop.className = 'pop left';
@@ -493,6 +496,7 @@ function openServerSwitch(anchor) {
     const off = (ev) => {
       if (!pop.contains(ev.target) && ev.target !== anchor) {
         pop.remove();
+        anchor.setAttribute('aria-expanded', 'false');
         document.removeEventListener('mousedown', off);
       }
     };

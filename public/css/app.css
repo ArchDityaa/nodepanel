@@ -998,6 +998,24 @@ body.log-full-open { overflow: hidden; }
   body.side-rail .me { flex-direction: column; align-items: center; gap: 8px; }
   body.side-rail .side-toggle { align-self: center; width: 44px; height: 44px; min-height: 44px; padding: 0; }
   body.side-rail .side-toggle .i { transform: rotate(-90deg); }
+  /* Klik/fokus rail: estado hover/focus HARUS hilang begitu pointer/fokus pergi.
+     Border permanen .srv (1px .28) terlihat seperti "tertekan" di rail karena
+     semua kontrol tetangga borderless — samakan bahasa visualnya: tanpa border
+     permanen, hover = fill halus, focus-visible = ring inset (tidak ditambah
+     box di luar tombol), :active = tekan sesaat yang selalu lepas. */
+  body.side-rail .srv { border-color: transparent; }
+  body.side-rail .srv:hover { background: rgba(248,243,217,.12); border-color: transparent; }
+  body.side-rail .srv:active { background: rgba(248,243,217,.18); }
+  body.side-rail .srv:focus-visible,
+  body.side-rail .side-toggle:focus-visible,
+  body.side-rail .nav a:focus-visible {
+    outline: 2px solid var(--c1); outline-offset: -2px;
+  }
+  body.side-rail .brand:focus-visible { outline-offset: -2px; }
+  /* Toggle mode penuh: sebelumnya 44x22 (padding .ib tanpa height) di bawah
+     konten yang bisa meluap — samakan 44x44 di kedua mode + beri jarak dari .me. */
+  .side-toggle { width: 44px; height: 44px; min-height: 44px; padding: 0; margin-bottom: 2px; }
+  body.side-rail .side-toggle { margin-bottom: 0; }
 }
 @media (min-width: 861px) {
   .card { box-shadow: var(--shadow-card); }
