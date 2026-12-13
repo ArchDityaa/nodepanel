@@ -123,7 +123,7 @@ Antarmuka SPA dibangun menggunakan vanilla JavaScript & CSS yang mengikuti mocku
 ### 1. Runtime & Process Engine
 - **Proses Nyata Terisolasi (`src/processes.js`):** Menjalankan aplikasi via `/bin/sh -c "exec ..."` dengan grup proses terpisah (`detached: true`), binding default `HOST=127.0.0.1`, serta injeksi variabel `PORT`, `NODEPANEL_APP`, dan `NODEPANEL_DATA`.
 - **Graceful Shutdown & Auto-Restart:** Mengirim `SIGTERM` dengan masa tunggu hingga **8 detik** sebelum `SIGKILL`. Jika proses berhenti tak terduga dan `auto_restart` aktif, panel menjadwalkan restart dengan *exponential backoff* (`3 detik × percobaan`, maksimal `30 detik`).
-- **Manajer Runtime Node.js (`src/runtimes.js`):** Mengunduh binary resmi **Node.js 18 / 20 / 22 / 24** (`linux-x64`) langsung dari `nodejs.org/dist`, memverifikasi integritas **SHA-256** (`SHASUMS256.txt`), dan menyimpannya per versi di `DATA_DIR/runtimes/`.
+- **Manajer Runtime Node.js (`src/runtimes.js`):** Mengunduh binary resmi **Node.js 18 / 20 / 22 / 24** (`linux-x64` / `linux-arm64`, mengikuti arsitektur mesin) langsung dari `nodejs.org/dist`, memverifikasi integritas **SHA-256** (`SHASUMS256.txt`), dan menyimpannya per versi di `DATA_DIR/runtimes/`.
 - **Streaming Log & Telemetri `/proc` (`src/stats.js`):** Buffer memori **3.000 baris** + persistensi disk (`DATA_DIR/logs/<slug>.log`), flush batch setiap **120 ms** melalui WebSocket, serta sampling pohon proses `/proc` (CPU, RSS memory, disk, dan jaringan) setiap **2 detik**.
 
 ### 2. Terminal Interaktif (PTY)
@@ -144,7 +144,7 @@ Antarmuka SPA dibangun menggunakan vanilla JavaScript & CSS yang mengikuti mocku
 
 ### 4. Jaringan, Reverse Proxy & Akses Publik
 - **Reverse Proxy HTTP + WebSocket (`src/proxy.js`):** Setiap aplikasi dapat diakses pada `/s/<slug>/` dengan penerusan HTTP maupun WebSocket `upgrade`, penulisan ulang header redirect `Location` absolut agar tetap berada di dalam prefix `/s/<slug>/`, serta pengaturan akses `public` atau wajib login panel.
-- **Cloudflare Quick Tunnel (`src/tunnel.js`):** Mengunduh otomatis binary `cloudflared-linux-amd64` ke `DATA_DIR/bin/cloudflared`, menerbitkan URL publik `https://*.trycloudflare.com` tanpa perlu akun Cloudflare, dan memulihkan koneksi bila tunnel terputus.
+- **Cloudflare Quick Tunnel (`src/tunnel.js`):** Mengunduh otomatis binary `cloudflared` sesuai arsitektur (`cloudflared-linux-amd64` / `cloudflared-linux-arm64`) ke `DATA_DIR/bin/cloudflared`, menerbitkan URL publik `https://*.trycloudflare.com` tanpa perlu akun Cloudflare, dan memulihkan koneksi bila tunnel terputus.
 
 ### 5. Keamanan & Kontrol Akses
 - **Autentikasi & Kriptografi (`src/auth.js`, `src/util.js`):** Kata sandi di-hash menggunakan **`crypto.scryptSync`** (salt acak 16-byte, turunan kunci 64-byte) dan diverifikasi dengan **`crypto.timingSafeEqual`**.
@@ -260,7 +260,7 @@ sequenceDiagram
 | Komponen | Persyaratan | Keterangan |
 | :--- | :--- | :--- |
 | **Node.js** | `>= 20` (disarankan **22** / **24**) | Diperlukan untuk modul bawaan `node:sqlite` (`DatabaseSync`) |
-| **Sistem Operasi** | **Linux x64** | Sampling telemetri memakai `/proc`; binary runtime & `cloudflared` menargetkan `linux-x64` |
+| **Sistem Operasi** | **Linux x64 / ARM64** | Sampling telemetri memakai `/proc`; binary runtime & `cloudflared` diunduh mengikuti arsitektur mesin (`linux-x64` / `linux-arm64`) |
 | **Utilitas CLI** | `bash`, `tar`, dan `unzip` / `7z` *(opsional)* | `tar` wajib untuk backup/ekstrak; `unzip` atau `7z` untuk fitur import arsip `.zip` |
 | **Jaringan** | Akses internet pada start awal | Untuk unduh runtime Node.js (`nodejs.org`) dan `cloudflared` (`github.com`) |
 
@@ -619,7 +619,7 @@ Database menggunakan modul native **`node:sqlite`** (`DatabaseSync`) dengan `PRA
 | `DATA_DIR/apps/<slug>/` | Direktori kerja dan seluruh kode aplikasi |
 | `DATA_DIR/logs/` | Log persisten setiap aplikasi (`<slug>.log`) |
 | `DATA_DIR/backups/<slug>/` | Arsip backup `tar.gz` per aplikasi |
-| `DATA_DIR/runtimes/` | Binary runtime resmi Node.js (`node-v*-linux-x64`) & cache `index.json` |
+| `DATA_DIR/runtimes/` | Binary runtime resmi Node.js (`node-v*-linux-x64` / `node-v*-linux-arm64`) & cache `index.json` |
 | `DATA_DIR/bin/cloudflared` | Binary Cloudflare Tunnel yang diunduh otomatis |
 | `DATA_DIR/cloudflared.log` | Log proses `cloudflared` |
 | `DATA_DIR/tmp/` | Area unggahan sementara untuk proses inspeksi & staging import arsip |
@@ -706,7 +706,7 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 | :--- | :--- | :--- |
 | `EADDRINUSE` saat menjalankan panel | Port `7000` sudah dipakai proses lain | Jalankan dengan port lain: `PANEL_PORT=8080 ./start.sh` |
 | `./start.sh: Permission denied` | Bit eksekusi script belum aktif | Jalankan `chmod +x start.sh` lalu `./start.sh` |
-| Tunnel gagal / `cloudflared` gagal diunduh | Koneksi terblokir atau arsitektur non-amd64 | Unduh manual binary `cloudflared` ke `DATA_DIR/bin/cloudflared`, beri `chmod +x`, lalu start dari halaman **Jaringan** |
+| Tunnel gagal / `cloudflared` gagal diunduh | Koneksi terblokir atau arsitektur tak didukung panel (di luar x64/arm64) | Unduh manual binary `cloudflared` sesuai arsitektur ke `DATA_DIR/bin/cloudflared`, beri `chmod +x`, lalu start dari halaman **Jaringan** |
 | Unduhan runtime Node gagal | Gangguan DNS/jaringan ke `nodejs.org` | Cek koneksi internet & DNS; unduhan hanya dilakukan sekali per versi ke `DATA_DIR/runtimes/` |
 | Login berhasil lalu kembali ke `/login` | Cookie diblokir atau mismatch HTTPS/hostname | Akses lewat hostname konsisten (`localhost` vs IP) dan pastikan reverse proxy mengirim `X-Forwarded-Proto: https` |
 | Error `502` saat membuka `/s/<slug>/` | Proses app mati atau listen bukan di `PORT` / `127.0.0.1` | Pastikan server berstatus *Running* dan menggunakan `process.env.PORT` pada `127.0.0.1` atau `0.0.0.0` |
@@ -724,7 +724,7 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 ### Roadmap
 - [x] **Selesai:** Named Tunnel & mode tunnel tetap (`token`/`named`/`tailscale`) — lihat [`docs/OPERASIONAL-P0.md`](docs/OPERASIONAL-P0.md)
 - [x] **Selesai:** Status mode tunnel (termasuk Named Tunnel `token`) ditampilkan di halaman Jaringan; mode & token tetap hanya di env systemd (UI read-only demi keamanan)
-- [ ] **Prioritas Dekat:** Dukungan unduhan runtime **Linux ARM64** (Raspberry Pi / VPS ARM)
+- [x] **Selesai:** Dukungan unduhan runtime **Linux ARM64** (Raspberry Pi / VPS ARM) — runtime Node.js & `cloudflared` mengikuti arsitektur mesin
 - [x] **Selesai:** Terminal shell interaktif penuh berbasis **PTY** (`node-pty` / xterm) dengan scope aplikasi & host
 - [x] **Selesai:** 2FA (**TOTP**) untuk akun administrator & API key personal
 - [ ] **Menengah:** Internasionalisasi (**ID / EN**)
