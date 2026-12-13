@@ -40,6 +40,17 @@ function fmtCpu(value) {
   return `${n < 10 ? n.toFixed(1).replace('.', ',') : Math.round(n)}%`;
 }
 
+// Label kuota CPU untuk kartu statistik: nilai collector adalah persen dari
+// SATU core (100% = satu core penuh), sedangkan batasnya cpu_limit vCPU
+// (cgroup CPUQuota=cpu_limit*100%). Tanpa label eksplisit, "0% / 100%" terbaca
+// seperti bug/stuck padahal app memang idle — tampilkan kuota sebenarnya.
+// app diteruskan sebagai parameter: `current` adalah closure di dalam mount(),
+// tidak terjangkau dari top-level module.
+function cpuQuotaLabel(app) {
+  const n = Number(app?.cpu_limit) || 1;
+  return Number.isInteger(n) ? `${n} core` : `${String(n).replace('.', ',')} core`;
+}
+
 function fmtMem(value) {
   const n = Number(value) || 0;
   if (!n) return '0 MiB';
@@ -154,7 +165,7 @@ export async function mount(root, { refreshChrome } = {}) {
     const diskHist = history.map((h) => (h.disk !== undefined ? h.disk : diskBytes) / 1048576);
     return `
       <div class="card"><div class="sh"><span>CPU</span>${icon('cpu')}</div>
-        <b class="v" id="cpuVal">${fmtCpu(cpu)}<small> / 100%</small></b>
+        <b class="v" id="cpuVal">${fmtCpu(cpu)}<small> / ${cpuQuotaLabel(current)}</small></b>
         <div class="bar"><i id="cpuBar" style="width:${cpu}%"></i></div>
         <span id="cpuSpark">${sparkline(cpuHist, { min: 0 })}</span></div>
       <div class="card"><div class="sh"><span>Memori</span>${icon('memory')}</div>
@@ -479,7 +490,7 @@ export async function mount(root, { refreshChrome } = {}) {
 
   function grafikTabHtml() {
     return `<div style="padding:16px 18px 22px">
-      <div class="legend"><span><i></i>CPU (%)</span><span><i class="alt"></i>Memori (% kuota)</span><span><i class="disk"></i>Disk (% kuota)</span><span class="muted">150 sampel terakhir · 2 dtk</span></div>
+      <div class="legend"><span><i></i>CPU (% dari 1 core)</span><span><i class="alt"></i>Memori (% kuota)</span><span><i class="disk"></i>Disk (% kuota)</span><span class="muted">150 sampel terakhir · 2 dtk</span></div>
       <div id="statChartWrap">${lineChart(chartSeries(), { max: 100 })}</div>
     </div>`;
   }
@@ -533,7 +544,7 @@ export async function mount(root, { refreshChrome } = {}) {
       const el = root.querySelector(id);
       if (el) el.innerHTML = html;
     };
-    set('#cpuVal', `${fmtCpu(cpu)}<small> / 100%</small>`);
+    set('#cpuVal', `${fmtCpu(cpu)}<small> / ${cpuQuotaLabel(current)}</small>`);
     set('#memVal', `${fmtMem(memMb)}<small> / ${limitLabel(memLimit)}</small>`);
     set('#diskVal', `${fmtBytes(diskBytes)}<small> / ${limitLabel(diskLimit)}</small>`);
     const netRate = fmtRate(net.rx);
