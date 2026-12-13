@@ -111,7 +111,7 @@ const PAGE_MODULES = {
   node: () => import('./pages/nodes.js'),
   template: () => import('./pages/templates.js'),
   admin: () => import('./pages/admin.js?v=2'),
-  developer: () => import('./pages/developer.js?v=2'),
+  developer: () => import('./pages/developer.js?v=3'),
 };
 
 let currentCleanup = null;

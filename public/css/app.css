@@ -1092,4 +1092,19 @@ body.log-full-open { overflow: hidden; }
   .dev-avatar, .dev-photo { width: 72px; height: 72px; }
   .dev-avatar { font-size: 24px; }
 }
+/* Mobile/potrait: satu kolom identitas yang rapi — deskripsi selebar kartu
+   (bukan di kolom sempit 252px di samping avatar), badge peran di bawah
+   handle (sejajar teks, bukan melayang di kanan header kartu), tombol
+   selebar kartu agar tidak sesak/orphan. Kelas baru .dev-* saja. */
+@media (max-width: 860px) {
+  .dev-role { align-self: flex-start; margin-top: 4px; }
+  .dev-desc {
+    margin: 2px 0 4px; font-size: 14px; line-height: 1.55; color: var(--mu);
+  }
+  .dev-btns { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+  .dev-btns .btn { width: 100%; justify-content: center; text-align: center; }
+  .dev-card .kvline { padding-block: 11px; }
+  .dev-about .kvline { flex-wrap: wrap; }
+  .dev-about .kvline b { overflow-wrap: anywhere; }
+}
 

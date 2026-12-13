@@ -31,7 +31,6 @@ const DEVELOPERS = [
 
 function devCard(d) {
   return `<div class="card dev-card">
-    <div class="ch"><h2>${esc(d.name)}</h2><span class="tag">${esc(d.role)}</span></div>
     <div class="dev-head">
       <span class="dev-avatar" aria-hidden="true">${esc(d.initials)}</span>
       <img class="dev-photo" src="${esc(d.avatar)}" width="96" height="96" alt="Avatar ${esc(d.username)}" decoding="async" referrerpolicy="no-referrer"
@@ -40,12 +39,12 @@ function devCard(d) {
       <div class="dev-id">
         <b>${esc(d.name)}</b>
         <span class="muted mono">@${esc(d.username)}</span>
-        <span class="muted">${esc(d.desc)}</span>
+        <span class="tag dev-role">${esc(d.role)}</span>
       </div>
     </div>
-    <div class="kvline"><span>GitHub</span><b class="mono">${esc(d.username)}</b></div>
+    <p class="dev-desc">${esc(d.desc)}</p>
     <div class="kvline"><span>Kontribusi di repo ini</span><b>${d.contributions} commit</b></div>
-    <div class="row wrap" style="margin-top:14px">
+    <div class="dev-btns">
       <a class="btn" href="${esc(d.profile)}" target="_blank" rel="noopener">${icon('external')} Profil GitHub</a>
       ${d.repo ? `<a class="btn dk" href="${esc(d.repo)}" target="_blank" rel="noopener">${icon('hexagon')} Repo NodePanel</a>` : ''}
     </div>
@@ -60,10 +59,10 @@ export async function mount(root) {
       pill: `<span class="tag">${icon('users')} ${esc(String(DEVELOPERS.length))} developer</span>`,
     })}
     <section class="grid2">${DEVELOPERS.map(devCard).join('')}</section>
-    <section class="card">
+    <section class="card dev-about">
       <div class="ch"><h2>Tentang NodePanel</h2>${icon('hexagon')}</div>
-      <div class="kvline"><span>Lisensi</span><b>MIT — lihat berkas LICENSE di repo</b></div>
-      <div class="kvline"><span>Teknologi inti</span><b>Node.js · Express · SQLite (node:sqlite) · WebSocket · xterm.js</b></div>
+      <div class="kvline"><span>Lisensi</span><b>MIT</b></div>
+      <div class="kvline"><span>Teknologi inti</span><b>Node.js · Express · SQLite · WebSocket · xterm.js</b></div>
       <div class="kvline"><span>Repo</span><b class="mono"><a href="https://github.com/ArchDityaa/nodepanel" target="_blank" rel="noopener">github.com/ArchDityaa/nodepanel</a></b></div>
       <p class="muted small" style="margin:12px 0 0">Info yang sama (termasuk tautan profil) juga tersedia di README.md bagian “Pembuat &amp; Developer”. Angka kontribusi adalah snapshot dari GitHub pada Desember 2026.</p>
     </section>`;
