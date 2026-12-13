@@ -469,8 +469,47 @@ function closePopups(except = null) {
   // Sheet pemilih server (.modal-back) ikut ditutup di jalur generik ini
   // agar tidak ada overlay yatim; state aria tombol disamakan.
   document.getElementById('srvSwitchPop')?.remove();
+  unlockPageScroll();
   // Samakan state tombol pemicu: popover tertutup = tidak ada yang "tertekan".
   document.getElementById('srvSwitch')?.setAttribute('aria-expanded', 'false');
+}
+
+function lockPageScroll() {
+  // Kunci scroll halaman di belakang sheet. Dua lapis, karena
+  // `overflow:hidden` pada <html> saja TIDAK cukup: scrollTop dokumen
+  // masih bisa digeser secara terprogram (window.scrollTo tetap jalan),
+  // dan roda tetikus/sentuh yang mendarat di area halaman ikut menggeser
+  // viewport lewat mekanisme scroll dokumen. Lapis 1 (CSS): html
+  // overflow hidden + body position fixed di koordinat scroll saat ini;
+  // body tetap, jadi tidak ada yang bisa digeser. Lapis 2 (JS): gaya
+  // inline top/left/width/right menyimpan posisi asli persis (tanpa
+  // lompatan layout); scrollbar-gutter:stable mencadangkan lebar gutter
+  // selalu agar tak ada pergeseran 15px saat scrollbar halaman hilang.
+  const de = document.documentElement;
+  if (de.classList.contains('modal-locked')) return;
+  const y = window.scrollY || de.scrollTop || 0;
+  const x = window.scrollX || de.scrollLeft || 0;
+  de.classList.add('modal-locked');
+  const body = document.body;
+  body.style.top = `-${y}px`;
+  body.style.left = `-${x}px`;
+  body.style.width = '100%';
+  body.style.right = 'auto';
+  de.dataset.lockY = String(y);
+}
+
+function unlockPageScroll() {
+  const de = document.documentElement;
+  if (!de.classList.contains('modal-locked')) return;
+  de.classList.remove('modal-locked');
+  const body = document.body;
+  body.style.top = '';
+  body.style.left = '';
+  body.style.width = '';
+  body.style.right = '';
+  const y = Number(de.dataset.lockY || 0);
+  delete de.dataset.lockY;
+  window.scrollTo(0, y);
 }
 
 function openServerSwitch(anchor) {
@@ -483,10 +522,12 @@ function openServerSwitch(anchor) {
   const existing = document.getElementById('srvSwitchPop');
   if (existing) {
     existing.remove();
+    unlockPageScroll();
     anchor.setAttribute('aria-expanded', 'false');
     return;
   }
   closePopups();
+  lockPageScroll();
   anchor.setAttribute('aria-expanded', 'true');
   const back = document.createElement('div');
   back.className = 'modal-back srv-back';
@@ -516,12 +557,14 @@ function openServerSwitch(anchor) {
   back.addEventListener('click', async (e) => {
     if (e.target === back) {
       back.remove();
+      unlockPageScroll();
       anchor.setAttribute('aria-expanded', 'false');
       return;
     }
     const item = e.target.closest('[data-slug],[data-action]');
     if (!item) return;
     back.remove();
+    unlockPageScroll();
     anchor.setAttribute('aria-expanded', 'false');
     if (item.dataset.slug) {
       setActive(item.dataset.slug);
@@ -537,6 +580,7 @@ function openServerSwitch(anchor) {
   back.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       back.remove();
+      unlockPageScroll();
       anchor.setAttribute('aria-expanded', 'false');
     }
   });
