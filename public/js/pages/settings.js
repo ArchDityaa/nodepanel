@@ -11,6 +11,7 @@ import {
   formModal,
 } from '../ui.js';
 import { pageHead } from './common.js';
+import { currentLang, setLang } from '../i18n.js';
 
 const TZ = [
   'Asia/Jakarta',
@@ -101,6 +102,16 @@ export async function mount(root) {
             <div class="kvline"><span>Proteksi</span><b>CSRF + rate limit login</b></div>
             <div class="kvline"><span>Hash kata sandi</span><b>scrypt + salt</b></div>
             <button class="btn" id="btnPassword" style="margin-top:14px">${icon('key')} Ganti kata sandi</button>
+          </div>
+          <div class="card" style="margin-bottom:20px" id="langCard">
+            <div class="ch"><h2>Bahasa antarmuka</h2>${icon('globe')}</div>
+            <label class="fld"><span class="fl">Bahasa</span>
+              <select class="in" id="sLang">
+                <option value="id"${currentLang() === 'id' ? ' selected' : ''}>Indonesia</option>
+                <option value="en"${currentLang() === 'en' ? ' selected' : ''}>English</option>
+              </select>
+            </label>
+            <p class="tiny muted" style="margin:2px 0 0">Bahasa diterapkan per perangkat (tersimpan di browser ini). Saat ini halaman Jaringan yang sudah mendukung dua bahasa; halaman lain menyusul bertahap.</p>
           </div>
           <div class="card" style="margin-bottom:20px" id="twoFaCard">
             <div class="ch"><h2>Autentikasi dua faktor</h2>${icon('shield')}</div>
@@ -257,6 +268,10 @@ export async function mount(root) {
 
   function bind() {
     loadSecurityExtras();
+    root.querySelector('#sLang')?.addEventListener('change', (e) => {
+      setLang(e.target.value);
+      window.location.reload();
+    });
     root.querySelector('#btnReload')?.addEventListener('click', load);
     root.querySelector('#btnSave')?.addEventListener('click', save);
     root.querySelector('#sTunnelAuto')?.addEventListener('click', (e) => {

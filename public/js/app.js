@@ -104,7 +104,7 @@ const PAGE_MODULES = {
   pengguna: () => import('./pages/users.js'),
   backup: () => import('./pages/backups.js?v=2'),
   anggota: () => import('./pages/anggota.js?v=1'),
-  jaringan: () => import('./pages/network.js?v=1'),
+  jaringan: () => import('./pages/network.js?v=2'),
   startup: () => import('./pages/startup.js?v=3'),
   pengaturan: () => import('./pages/settings.js?v=2'),
   server: () => import('./pages/servers.js?v=3'),
