@@ -1062,7 +1062,11 @@ body.log-full-open { overflow: hidden; }
   .term-page { min-height: calc(100dvh - 240px); }
   .term-stage { max-height: none; height: auto; min-height: 420px; }
   .log { height: 360px; }
-  .cols .right .card { position: sticky; top: 76px; }
+  /* Kolom kanan konsol: SATU kolom lengket (aside), bukan tiap kartu.
+     Sticky per-kartu membuat kartu-kartu menumpuk saling menimpa (overlap
+     133px terukur) karena semuanya stuck di top:76px yang sama. */
+  .cols .right { position: sticky; top: 76px; }
+  .cols .right .card { position: static; }
   .login-card { width: min(460px, 100%); padding: 34px; }
 }
 
