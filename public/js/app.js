@@ -43,6 +43,7 @@ const PAGE_LABEL = {
   node: 'Node',
   template: 'Template (Egg)',
   admin: 'Admin',
+  developer: 'Developer',
 };
 
 const NAV = [
@@ -80,6 +81,7 @@ const NAV = [
       ['template', 'Template (Egg)', 'layers'],
       ['admin', 'Admin', 'shield'],
       ['pengaturan', 'Pengaturan', 'settings'],
+      ['developer', 'Developer', 'users'],
     ],
   },
 ];
@@ -109,6 +111,7 @@ const PAGE_MODULES = {
   node: () => import('./pages/nodes.js'),
   template: () => import('./pages/templates.js'),
   admin: () => import('./pages/admin.js?v=2'),
+  developer: () => import('./pages/developer.js?v=2'),
 };
 
 let currentCleanup = null;

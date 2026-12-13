@@ -1070,3 +1070,26 @@ body.log-full-open { overflow: hidden; }
   .login-card { width: min(460px, 100%); padding: 34px; }
 }
 
+/* ===== Halaman Developer ===== */
+.dev-head { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
+.dev-avatar {
+  width: 96px; height: 96px; flex: none; border-radius: 50%;
+  background: var(--c4); color: var(--c1);
+  display: grid; place-items: center;
+  font: 700 32px 'Space Grotesk', Inter, sans-serif;
+}
+.dev-avatar.hide { display: none; }
+.dev-photo { display: none; width: 96px; height: 96px; flex: none; border-radius: 50%; object-fit: cover; background: var(--c2); }
+.dev-photo.ok { display: block; }
+.dev-id { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dev-id b { font-size: 17px; }
+.dev-card .btn { text-decoration: none; }
+@media (min-width: 861px) {
+  .dev-card { text-align: left; }
+}
+@media (max-width: 560px) {
+  .dev-head { gap: 12px; }
+  .dev-avatar, .dev-photo { width: 72px; height: 72px; }
+  .dev-avatar { font-size: 24px; }
+}
+
