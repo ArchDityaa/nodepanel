@@ -153,7 +153,7 @@ Antarmuka SPA dibangun menggunakan vanilla JavaScript & CSS yang mengikuti mocku
 - **2FA TOTP (`src/totp.js`):** Aktifkan dari **Pengaturan → Autentikasi dua faktor** (QR Google Authenticator/Authy atau kunci manual, tanpa layanan eksternal). Login meminta kode 6 digit setelah kata sandi; endpoint `/api/account/2fa*`.
 - **API Key Personal:** **Pengaturan → API key** — buat key skrip/monitoring (`Authorization: Bearer …` pada `/api/*`, bebas CSRF, tercatat `last_used_at`, hanya hash SHA-256 yang disimpan, secret hanya tampil sekali). Key tidak bisa membuat key lain atau mengubah 2FA.
 - **Anggota Server (Subuser) per Aplikasi:** Pemilik mengundang operator lain dari halaman **Anggota Server** dengan izin granul (`console`, `power`, `terminal`, `files.read`, `files.write`, `database`, `schedules`, `backups`, `startup`, `users`) atau preset Pemantau/Operator Bot/Teknisi — ditegakkan di server (403 tanpa izin, 404 bukan anggota).
-- **Masa Aktif Akun:** Akun `operator` memiliki masa aktif (`expires_at`, masa tenggang, masa aktif awal) serta batas `max_apps_per_user` aplikasi per akun (Pengaturan panel).
+- **Masa Aktif Akun:** Akun `operator` memiliki masa aktif (`expires_at`, masa tenggang, masa aktif awal) serta batas `max_apps_per_user` aplikasi per akun (Pengaturan panel). Klik avatar/nama di sidebar untuk membuka **detail akun** (profil, masa aktif, status 2FA/API key/sesi, serta server dan total resource miliknya).
 - **Isolasi & Penegakan Resource (`src/sandbox.js`):** Proses aplikasi dapat ditegakkan lewat **cgroup v2** (`CPUQuota = cpu_limit%`, `MemoryMax`, `MemorySwapMax`, `TasksMax`, `IOWeight`) dan dijalankan sebagai **user Unix terpisah `np_<slug>`**, diatur dari Pengaturan panel (lihat [`docs/OPERASIONAL-P0.md`](docs/OPERASIONAL-P0.md)).
 - **Custom resource ala Pterodactyl (`src/resources.js`):** admin mengatur CPU (% core), memori, disk, swap, PID, dan IO weight **per server** — termasuk **unlimited** (`0`, swap `-1`) — dari modal Buat Server, halaman Startup, atau `PATCH /api/apps/:slug/resources`. Pemilik/anggota server hanya bisa melihatnya (read-only; API menolak perubahan dari non-admin dengan 403). Default server baru diatur di Pengaturan; perubahan berlaku setelah restart proses dan tercatat di audit.
 
@@ -263,6 +263,7 @@ sequenceDiagram
 | **Node.js** | `>= 20` (disarankan **22** / **24**) | Diperlukan untuk modul bawaan `node:sqlite` (`DatabaseSync`) |
 | **Sistem Operasi** | **Linux x64 / ARM64** | Sampling telemetri memakai `/proc`; binary runtime & `cloudflared` diunduh mengikuti arsitektur mesin (`linux-x64` / `linux-arm64`) |
 | **Utilitas CLI** | `bash`, `tar`, dan `unzip` / `7z` *(opsional)* | `tar` wajib untuk backup/ekstrak; `unzip` atau `7z` untuk fitur import arsip `.zip` |
+| **Isolasi per aplikasi** *(disarankan)* | `acl` (`setfacl`), sesi systemd `--user`, `sudo` NOPASSWD untuk user panel | Tanpa `acl`, panel tidak bisa memasang ACL pada folder milik user `np_<slug>` sehingga file manager/upload bisa `EACCES`; tanpa systemd, penegakan cgroup nonaktif (proses tetap jalan, dicatat di log) — lihat [`docs/OPERASIONAL-P0.md`](docs/OPERASIONAL-P0.md) bagian P1 |
 | **Jaringan** | Akses internet pada start awal | Untuk unduh runtime Node.js (`nodejs.org`) dan `cloudflared` (`github.com`) |
 
 ### Instalasi Satu Perintah
@@ -328,7 +329,9 @@ PANEL_PORT=8080 DATA_DIR="$HOME/nodepanel-data" ./start.sh
 | `grace_period_days` | `7` | Masa tenggang setelah masa aktif berakhir |
 | `default_expiry_days` | `30` | Masa aktif awal akun operator baru (hari) |
 | `max_log_mb` | `10` | Batas ukuran log tersimpan per aplikasi (MiB) |
-| `cgroup_enforcement` | `true` | Tegakkan CPU/RAM lewat cgroup v2 (lihat `docs/OPERASIONAL-P0.md`) |
+| `cgroup_enforcement` | `true` | Tegakkan custom resource (CPU/RAM/swap/PID/IO) lewat cgroup v2 (lihat `docs/OPERASIONAL-P0.md`) |
+| `default_cpu_limit` / `default_mem_limit` / `default_disk_limit` | `100` / `1024` / `5120` | Default resource server baru: CPU % core, RAM & disk MiB (`0` = unlimited) |
+| `default_swap_limit` / `default_pids_limit` / `default_io_weight` | `0` / `512` / `0` | Default swap MiB (`0` = mati, `-1` = unlimited), jumlah proses, dan IO weight server baru |
 | `app_unix_isolation` | `true` | Jalankan aplikasi sebagai user Unix `np_<slug>` terpisah |
 
 </details>
@@ -490,7 +493,7 @@ Buka setiap bagian di bawah ini untuk melihat detail arsitektural langsung dari 
 | **Server** | **Backup** | `#/backup` | Buat arsip `tar.gz`, kunci anti-hapus, unduh, pulihkan (*restore*), dan hapus |
 | **Server** | **Anggota Server** | `#/anggota` | Undang operator lain per server dengan izin granul / preset (subuser) |
 | **Server** | **Jaringan** | `#/jaringan` | Port lokal, URL publik `/s/<slug>/`, dan kontrol Cloudflare Quick Tunnel |
-| **Server** | **Startup** | `#/startup` | Pilih versi Node (`18`/`20`/`22`/`24`), file utama, command startup, env vars, limit CPU/RAM/disk/backup, auto-start/restart |
+| **Server** | **Startup** | `#/startup` | Pilih versi Node (`18`/`20`/`22`/`24`), file utama, command startup, env vars, limit backup, auto-start/restart; custom resource CPU/RAM/swap/disk/PID/IO hanya tampil editable untuk admin (lainnya read-only) |
 | **Panel** | **Pengguna** | `#/pengguna` | Kelola akun panel (`admin` / `operator`), peran, masa aktif, reset kata sandi |
 | **Panel** | **Node** | `#/node` | Informasi node lokal (`sg-01`) serta pengelolaan instalasi runtime Node.js |
 | **Panel** | **Template (Egg)** | `#/template` | Katalog template aplikasi siap pakai dan instalasi cepat |
@@ -508,13 +511,14 @@ Seluruh endpoint mutasi (`POST`, `PUT`, `PATCH`, `DELETE`) mewajibkan header **`
 | :--- | :--- | :--- | :--- |
 | **Kesehatan & Auth** | `GET` | `/api/health` | Status kesehatan panel (publik) |
 | **Kesehatan & Auth** | `POST` | `/api/auth/login`, `/api/auth/logout` | Masuk (rate limit 10/10m) & keluar sesi |
-| **Kesehatan & Auth** | `GET` | `/api/me` | Profil pengguna aktif, sesi, & token CSRF |
+| **Kesehatan & Auth** | `GET` | `/api/me` | Profil pengguna aktif, ringkasan akun (sesi aktif & berakhirnya sesi ini), & token CSRF |
 | **Kesehatan & Auth** | `POST` | `/api/account/password` | Ganti kata sandi akun sendiri |
 | **2FA & API Key** | `GET` / `POST` | `/api/account/2fa`, `/api/account/2fa/setup`, `/confirm`, `/disable` | Status & siklus hidup TOTP (login meminta kode bila aktif) |
 | **2FA & API Key** | `GET` / `POST` / `DELETE` | `/api/account/api-keys`, `/api/account/api-keys/:id` | Daftar/buat/cabut API key personal (secret sekali tampil, hash SHA-256) |
 | **Anggota Server** | `GET` / `POST` / `PATCH` / `DELETE` | `/api/apps/:slug/members`, `/members/candidates` | Kelola subuser & izin granul per server |
 | **Aplikasi & Proses** | `GET` / `POST` | `/api/apps` | Daftar aplikasi / buat aplikasi dari template |
 | **Aplikasi & Proses** | `GET` / `PATCH` / `DELETE` | `/api/apps/:slug` | Detail / ubah konfigurasi startup & env / hapus |
+| **Aplikasi & Proses** | `PATCH` | `/api/apps/:slug/resources` | Ubah custom resource per server *(admin saja; `0` = unlimited, swap `-1` = unlimited)* |
 | **Aplikasi & Proses** | `POST` | `/api/apps/:slug/start` · `stop` · `restart` · `kill` | Kontrol siklus hidup proses |
 | **Aplikasi & Proses** | `POST` | `/api/apps/:slug/install` | Jalankan instalasi dependency (`npm`/`pnpm`/`yarn`) |
 | **Aplikasi & Proses** | `POST` | `/api/apps/:slug/input` | Kirim baris teks ke `stdin` proses berjalan |
@@ -716,6 +720,9 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 | Terminal terputus saat pindah halaman | Sesi memang ephemeral | Buka kembali halaman Terminal; shell baru akan dibuat. Untuk sesi persisten, gunakan `tmux`/`screen` di dalam shell |
 | Tombol Tempel gagal / clipboard ditolak | Browser membatasi Clipboard API pada HTTP non-localhost | Gunakan HTTPS (tunnel/reverse proxy) atau shortcut `Ctrl+Shift+V` |
 | Import ZIP gagal `413` atau tool tidak ada | Ukuran melewati `max_zip_mb` atau belum ada `unzip`/`7z` | Sesuaikan `max_zip_mb` atau pasang `unzip` / `p7zip-full` di host Linux |
+| `EACCES: permission denied, scandir '…/data/apps/<slug>'` saat membuka server / upload | Paket `acl` (`setfacl`) belum terpasang, atau sudo user panel tidak berfungsi untuk `chown`/`setfacl` | Pasang `acl` (`sudo apt install acl`), pastikan sudo NOPASSWD user panel sesuai `docs/OPERASIONAL-P0.md` (P1), lalu restart panel — panel akan memasang ulang ACL-nya dan mencatat kegagalan ke log |
+| Start gagal `Unit nodepanel-<slug>.scope was already loaded` | Scope systemd yatim dari sesi panel sebelumnya masih menempati nama unit yang sama | Panel versi terbaru membersihkannya otomatis sebelum spawn; manual: `systemctl --user stop nodepanel-<slug>.scope` lalu `systemctl --user reset-failed nodepanel-<slug>.scope` |
+| `Token CSRF tidak valid` terus-menerus / server tidak tampil setelah panel diperbarui | Cache modul JS lama di browser (versi aset tidak sinkron) | Hard refresh (`Ctrl+Shift+R`), buka URL tunnel terbaru bila panel baru saja direstart (hostname tunnel berubah), lalu login ulang |
 | Ingin reset panel ke kondisi bersih | Ingin menghapus seluruh state & akun | Hentikan panel, hapus direktori `DATA_DIR`, lalu jalankan ulang |
 
 <p align="center"><img src="docs/assets/divider.svg" alt="" width="100%"></p>

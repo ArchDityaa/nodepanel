@@ -35,13 +35,13 @@ provision() {
   usermod -aG "$user" "$PANEL_USER" || true
   chown -R "$user:$user" "$root"
   find "$root" -type d -exec chmod 2770 {} +
-  find "$root" -type f -exec chmod g=rw,o-rwx {} +
+  find "$root" -type f -exec chmod g=rwX,o-rwx {} +
   chmod o-rwx "$root"
   # ACL untuk user panel: systemd user service tidak membaca grup baru yang
   # ditambahkan selagi berjalan, ACL membuat file manager tetap bekerja.
   if command -v setfacl >/dev/null 2>&1; then
-    setfacl -R -m "u:$PANEL_USER:rwX" "$root" || true
-    setfacl -d -m "u:$PANEL_USER:rwx" "$root" || true
+    setfacl -R -m "u:$PANEL_USER:rwX,m::rwx" "$root" || true
+    setfacl -d -m "u:$PANEL_USER:rwx,m::rwx" "$root" || true
     # Rantai path menuju folder aplikasi harus bisa DILALUI user aplikasi
     # (mis. home user panel 750 menghalangi binary runtime Node):
     # beri ACL traverse-saja pada induk yang tidak world-executable.
@@ -74,6 +74,7 @@ Sudoers yang dibutuhkan panel agar bisa menjalankan aplikasi sebagai
 user aplikasinya (sekali, file terpisah — sesuaikan PANEL_USER):
 
   $PANEL_USER ALL=(np_*) NOPASSWD: ALL
+  $PANEL_USER ALL=(root) NOPASSWD: /usr/sbin/useradd, /usr/sbin/usermod, /usr/bin/chown, /usr/bin/find, /usr/bin/setfacl, /usr/bin/rm, /usr/bin/kill
 
 Tulis ke /etc/sudoers.d/nodepanel-apps lalu validasi: visudo -cf <file>
 Tanpa ini panel tetap berjalan, hanya tanpa isolasi user (ada peringatan

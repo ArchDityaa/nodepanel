@@ -130,14 +130,29 @@ saja) Terminal aplikasi:
 - **Isolasi user OS**: proses berjalan sebagai user Unix `np_<slug>`.
   User dibuat otomatis (best-effort) saat aplikasi pertama dijalankan;
   provisioning massal/manual: `sudo ./deploy/provision-app-users.sh`.
-  Folder aplikasi menjadi mode 2770 milik user aplikasinya, user panel
-  masuk ke semua grup aplikasi sehingga file manager tetap bekerja,
-  sedangkan aplikasi lain tidak punya izin baca. Toggle: Pengaturan →
+  Folder aplikasi menjadi mode 2770 milik user aplikasinya. User panel
+  ditambahkan ke grup aplikasi (berlaku penuh pada sesi panel berikutnya)
+  **dan** panel memasang ACL POSIX `u:<user-panel>:rwX` + mask `m::rwx` +
+  default ACL lewat `setfacl` — lapis ACL inilah yang membuat file manager
+  tetap bekerja untuk proses panel yang sudah terlanjur berjalan sebelum
+  grup dibuat. Aplikasi lain tidak punya izin baca. Toggle: Pengaturan →
   "Isolasi user OS per aplikasi".
-- **Butuh sudo NOPASSWD** dari user panel khusus user `np_*` (di mesin
-  pengembangan ini sudah bebas; di server produksi tulis
-  `/etc/sudoers.d/nodepanel-apps` seperti dicetak skrip provisioning).
-  Tanpa itu panel berjalan sebagai user panel dengan peringatan di log.
+- **Butuh paket `acl` + sudo NOPASSWD** dari user panel: menjalankan proses
+  sebagai `np_*` dan perintah root terbatas (`useradd`, `usermod`, `chown`,
+  `find`, `setfacl`, `rm`, `kill`) — tulis `/etc/sudoers.d/nodepanel-apps`
+  seperti dicetak skrip provisioning (`deploy/provision-app-users.sh`).
+  Tanpa `acl`, ACL tidak bisa dipasang dan operasi file bisa `EACCES`;
+  tanpa sudo, panel berjalan sebagai user panel dengan peringatan di log.
+- **Scope yatim dibersihkan otomatis**: bila panel sebelumnya berhenti
+  tanpa sempat menghentikan proses (kill -9, crash), scope
+  `nodepanel-<slug>.scope` bisa tertinggal dan menempati nama unit yang
+  sama. Sebelum spawn, panel kini memeriksa unit itu — bila aktif padahal
+  tidak ada proses terlacak, scope-nya dihentikan beserta sisa proses di
+  cgroup-nya (`src/sandbox.js`: `clearStaleScope`/`stopScope`). Shutdown
+  panel (SIGINT/SIGTERM) juga menunggu proses aplikasi berhenti termasuk
+  scope-nya sebelum keluar. Manual bila perlu:
+  `systemctl --user stop nodepanel-<slug>.scope` lalu
+  `systemctl --user reset-failed nodepanel-<slug>.scope`.
 
 Sisa batas yang masih terbuka: Terminal **Host** (admin saja) tetap
 sebagai user panel; kuota disk tetap ditegakkan pemantau panel
@@ -179,7 +194,8 @@ kata sandi, dari halaman **Anggota Server** (menu Kelola Server):
 
 - Izin: `console` (log), `power` (start/stop/restart/kill/input/install),
   `terminal`, `files.read`, `files.write`, `database`, `schedules`,
-  `backups`, `startup` (pengaturan & limit), `users` (kelola anggota).
+  `backups`, `startup` (pengaturan server; limit resource tetap khusus
+  admin panel — lihat Fase R), `users` (kelola anggota).
 - Preset: **Pemantau** (console + files.read), **Operator Bot**
   (console, power, terminal, file, jadwal, backup), **Teknisi**
   (semua kecuali kelola anggota), atau kustom per centang.
