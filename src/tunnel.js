@@ -35,9 +35,9 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
   }
 
   function configError() {
-    if (mode === 'token' && !process.env.TUNNEL_TOKEN) return 'TUNNEL_MODE=token tetapi TUNNEL_TOKEN belum diisi (file env systemd).';
-    if (mode === 'named' && !publicUrl) return 'TUNNEL_MODE=named butuh PUBLIC_URL (hostname tunnel) di file env.';
-    if (mode === 'token' && !publicUrl) return 'TUNNEL_MODE=token butuh PUBLIC_URL (hostname tunnel) di file env.';
+    if (mode === 'token' && !process.env.TUNNEL_TOKEN) return 'TUNNEL_MODE=token tetapi TUNNEL_TOKEN belum diisi. Isi di ~/.config/nodepanel/env lalu restart service panel.';
+    if (mode === 'named' && !publicUrl) return 'TUNNEL_MODE=named butuh PUBLIC_URL. Isi di ~/.config/nodepanel/env lalu restart service panel.';
+    if (mode === 'token' && !publicUrl) return 'TUNNEL_MODE=token butuh PUBLIC_URL. Isi di ~/.config/nodepanel/env lalu restart service panel.';
     return '';
   }
   let child = null;
@@ -51,6 +51,7 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
   }
 
   function publicState() {
+    const tok = String(process.env.TUNNEL_TOKEN || '');
     return {
       status: state.status,
       url: state.url,
@@ -59,6 +60,11 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
       startedAt: state.startedAt,
       auto: !!getSetting('tunnel_auto', true),
       mode,
+      modeLabel,
+      publicUrl,
+      tokenSet: tok.length > 0,
+      tokenTail: tok ? '••••' + tok.slice(-4) : '',
+      envLocked: !!String(process.env.TUNNEL_MODE || '').trim(),
     };
   }
 
