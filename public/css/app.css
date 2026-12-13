@@ -998,6 +998,10 @@ body.log-full-open { overflow: hidden; }
   body.side-rail .me { flex-direction: column; align-items: center; gap: 8px; }
   body.side-rail .side-toggle { align-self: center; width: 44px; height: 44px; min-height: 44px; padding: 0; }
   body.side-rail .side-toggle .i { transform: rotate(-90deg); }
+  /* Sidebar adalah panel navigasi mandiri: jangan teruskan overscroll ke
+     halaman (scroll chaining saat rail mentok bawah) dan jangan biarkan
+     scroll-anchoring menggeser rail diam-diam saat konten berubah. */
+  body.side-rail .side { overscroll-behavior-y: contain; overflow-anchor: none; }
   /* Klik/fokus rail: estado hover/focus HARUS hilang begitu pointer/fokus pergi.
      Border permanen .srv (1px .28) terlihat seperti "tertekan" di rail karena
      semua kontrol tetangga borderless — samakan bahasa visualnya: tanpa border

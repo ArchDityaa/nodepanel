@@ -367,6 +367,25 @@ function setCrumb() {
   // Pill "Lainnya" ikut aktif bila halaman saat ini bukan salah satu tujuan utama bawah.
   const primary = ['beranda', 'konsol', 'file', 'terminal'];
   document.getElementById('mNavMore')?.classList.toggle('on', !primary.includes(currentPage));
+  ensureActiveNavVisible();
+}
+
+// Sidebar tidak boleh "ikut terbawa scroll" antar-halaman: setiap ganti rute,
+// pastikan item aktif terlihat DI DALAM rail dengan geseran minimal (scrollIntoView
+// hanya bila item aktif benar-benar di luar area terlihat). Tanpa ini, rail yang
+// sempat di-wheel pengguna tetap nyangkut di tengah (logo/Beranda tak terlihat)
+// setelah pindah halaman — terasa seperti bug meski scrollTop tidak berubah.
+function ensureActiveNavVisible() {
+  const side = document.querySelector('.side');
+  const on = side?.querySelector('.nav a.on');
+  if (!side || !on) return;
+  const sr = side.getBoundingClientRect();
+  const ir = on.getBoundingClientRect();
+  if (ir.top < sr.top) {
+    side.scrollTop -= sr.top - ir.top;
+  } else if (ir.bottom > sr.bottom) {
+    side.scrollTop += ir.bottom - sr.bottom;
+  }
 }
 
 function updateSidebar() {
