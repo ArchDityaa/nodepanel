@@ -4,6 +4,15 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { ensureDir, randomId, slugify, isPortFree, pickFreePort } = require('./util');
 const { getTemplate, TEMPLATES } = require('./templates');
+const {
+  RESOURCE_FIELDS,
+  DEFAULTS,
+  canonicalField,
+  extractResources,
+  resolveResources,
+  diffResources,
+  describeResources,
+} = require('./resources');
 
 function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSetting, sandbox }) {
   const appsDir = ensureDir(path.join(dataDir, 'apps'));
@@ -12,6 +21,33 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
   // node_modules yang sama merusak pohon (ENOTEMPTY/reify) — penyebab
   // "install selesai tapi dependensi kosong" yang pernah terjadi.
   const installing = new Map();
+
+  // Default resource server baru dari Pengaturan panel (default_*_limit).
+  function panelDefaultResources() {
+    const raw = {};
+    for (const field of RESOURCE_FIELDS) raw[field] = getSetting ? getSetting(`default_${field}`, DEFAULTS[field]) : DEFAULTS[field];
+    try {
+      return resolveResources(raw, { canSet: true, defaults: DEFAULTS });
+    } catch {
+      return { ...DEFAULTS };
+    }
+  }
+
+  /**
+   * Hapus file/pohon di dalam folder aplikasi secara tahan izin: panel
+   * bukan pemilik pohon `np_<slug>`, sehingga `fs.rmSync` telanjang bisa
+   * gagal di subfolder yang ACL-nya termask. Urutan: perbaiki ACL panel →
+   * rmSync → fallback `rm -rf` lewat sudo (sandbox.removeTree).
+   */
+  function removeAny(target, { recursive = false } = {}) {
+    if (!target || !fs.existsSync(target)) return false;
+    if (sandbox?.grantPanelAccess) sandbox.grantPanelAccess(target, { recursive, withDefaults: false });
+    try {
+      fs.rmSync(target, { recursive, force: true });
+    } catch {}
+    if (fs.existsSync(target) && sandbox?.removeTree) sandbox.removeTree(target);
+    return !fs.existsSync(target);
+  }
 
   function settingInt(key, fallback) {
     try {
@@ -147,6 +183,7 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
       address: `localhost:${app.port}`,
       public_url: tunnel ? `${tunnel}/s/${app.slug}/` : '',
       backup_count: backups,
+      resources: describeResources(app),
       my_role: access.role,
       my_permissions: access.permissions,
     };
@@ -268,6 +305,14 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
       ownerId = ownerRow ? ownerRow.id : null;
     }
     assertQuotaForOwner(ownerRow);
+    // Custom resource: hanya admin (atau pemanggil internal tepercaya) yang
+    // boleh memilih limit; operator selalu mendapat default panel.
+    const defaultResources = panelDefaultResources();
+    const resources = resolveResources(input, {
+      canSet: !user || user.role === 'admin',
+      defaults: defaultResources,
+    });
+    const resourceDiff = diffResources(defaultResources, resources);
     const port = await choosePort(input.port);
     const slug = await uniqueSlug(name);
     const root = path.join(appsDir, slug);
@@ -291,8 +336,8 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
     const now = new Date().toISOString();
     const id = randomId();
     db.prepare(
-      `INSERT INTO apps (id, slug, name, template, node_version, package_manager, main_file, start_command, port, env, auto_start, auto_restart, public, node_id, owner_id, cpu_limit, mem_limit, disk_limit, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO apps (id, slug, name, template, node_version, package_manager, main_file, start_command, port, env, auto_start, auto_restart, public, node_id, owner_id, cpu_limit, mem_limit, disk_limit, swap_limit, pids_limit, io_weight, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       slug,
@@ -309,13 +354,21 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
       input.public === false ? 0 : 1,
       'local',
       ownerId,
-      1,
-      Number(input.mem_limit) || 1024,
-      Number(input.disk_limit) || 5120,
+      resources.cpu_limit,
+      resources.mem_limit,
+      resources.disk_limit,
+      resources.swap_limit,
+      resources.pids_limit,
+      resources.io_weight,
       now,
       now
     );
-    audit.log({ appId: id, userId: user?.id, action: 'app.create', detail: `${name} · ${template.label}` });
+    audit.log({
+      appId: id,
+      userId: user?.id,
+      action: 'app.create',
+      detail: resourceDiff ? `${name} · ${template.label} · ${resourceDiff}` : `${name} · ${template.label}`,
+    });
     const app = get(slug, user);
 
     // Siapkan runtime + dependency + jalankan di latar belakang.
@@ -341,6 +394,21 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
 
   function update(slug, patch, user) {
     const app = requireApp(slug, user);
+    // Custom resource hanya untuk administrator (ala Pterodactyl): pemilik/
+    // anggota boleh mengubah startup biasa, tetapi tidak boleh menaikkan/
+    // menurunkan limit servernya sendiri. Nilai yang sama persis diabaikan.
+    const resourcePatch = extractResources(patch || {});
+    if (user && user.role !== 'admin') {
+      for (const field of RESOURCE_FIELDS) {
+        if (resourcePatch[field] === undefined) continue;
+        const current = app[field] === undefined || app[field] === null ? DEFAULTS[field] : Number(app[field]);
+        if (resourcePatch[field] !== current) {
+          const err = new Error('Hanya administrator yang dapat mengubah batas sumber daya server.');
+          err.status = 403;
+          throw err;
+        }
+      }
+    }
     const fields = [];
     const values = [];
     const map = {
@@ -353,9 +421,6 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
       auto_start: (v) => (v ? 1 : 0),
       auto_restart: (v) => (v ? 1 : 0),
       public: (v) => (v ? 1 : 0),
-      cpu_limit: (v) => Math.max(1, Number(v) || 1),
-      mem_limit: (v) => Math.max(64, Number(v) || 1024),
-      disk_limit: (v) => Math.max(64, Number(v) || 5120),
       backup_limit: (v) => Math.max(0, Math.min(1000, Math.floor(Number(v) || 0))),
       owner_id: (v) => {
         if (user?.role !== 'admin') {
@@ -380,6 +445,12 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
         values.push(fn(patch[key]));
       }
     }
+    for (const field of RESOURCE_FIELDS) {
+      if (resourcePatch[field] !== undefined) {
+        fields.push(`${field} = ?`);
+        values.push(resourcePatch[field]);
+      }
+    }
     if (patch.port !== undefined && Number(patch.port) !== app.port) {
       fields.push('port = ?');
       values.push(Number(patch.port));
@@ -389,8 +460,28 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
     values.push(new Date().toISOString());
     values.push(app.id);
     db.prepare(`UPDATE apps SET ${fields.join(', ')} WHERE id = ?`).run(...values);
-    audit.log({ appId: app.id, userId: user?.id, action: 'app.update', detail: app.name });
+    const resourceDiff = diffResources(app, resourcePatch);
+    audit.log({
+      appId: app.id,
+      userId: user?.id,
+      action: 'app.update',
+      detail: resourceDiff ? `${app.name} · resource: ${resourceDiff}` : app.name,
+    });
     return get(slug, user);
+  }
+
+  /** Ubah resource saja — khusus administrator (endpoint /resources). */
+  function updateResources(slug, patch, user) {
+    if (user && user.role !== 'admin') {
+      const err = new Error('Hanya administrator yang dapat mengubah batas sumber daya server.');
+      err.status = 403;
+      throw err;
+    }
+    const only = {};
+    for (const key of Object.keys(patch || {})) {
+      if (canonicalField(key)) only[key] = patch[key];
+    }
+    return update(slug, only, user);
   }
 
   // Lockfile rusak = entri paket di package-lock.json kosong/tak berversi
@@ -411,9 +502,9 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
         `[npm] Lockfile/instalasi sebelumnya rusak (${damaged.join(', ')}). Membersihkan package-lock.json dan folder kosong terkait…`,
         'npm'
       );
-      fs.rmSync(path.join(appRoot, 'package-lock.json'), { force: true });
+      removeAny(path.join(appRoot, 'package-lock.json'));
       for (const dep of damaged) {
-        fs.rmSync(path.join(appRoot, 'node_modules', ...dep.split('/')), { recursive: true, force: true });
+        removeAny(path.join(appRoot, 'node_modules', ...dep.split('/')), { recursive: true });
       }
       return true;
     } catch {
@@ -460,8 +551,8 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
       };
       if (opts.clean) {
         manager.append(slug, '[npm] Install ulang BERSIH: menghapus node_modules dan package-lock.json…', 'npm');
-        fs.rmSync(path.join(appRoot, 'node_modules'), { recursive: true, force: true });
-        fs.rmSync(path.join(appRoot, 'package-lock.json'), { force: true });
+        removeAny(path.join(appRoot, 'node_modules'), { recursive: true });
+        removeAny(path.join(appRoot, 'package-lock.json'));
       } else {
         repairDamagedLock(app, appRoot);
       }
@@ -499,10 +590,8 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
     await manager.stop(slug, { force: true }).catch(() => {});
     manager.forget(slug);
     db.prepare('DELETE FROM apps WHERE id = ?').run(app.id);
-    try {
-      fs.rmSync(path.join(appsDir, slug), { recursive: true, force: true });
-      fs.rmSync(path.join(backupsDir, slug), { recursive: true, force: true });
-    } catch {}
+    removeAny(path.join(appsDir, slug), { recursive: true });
+    removeAny(path.join(backupsDir, slug), { recursive: true });
     audit.log({ userId: user?.id, action: 'app.delete', detail: app.name });
   }
 
@@ -621,7 +710,7 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
     return { ok: true };
   }
 
-  return { list, get, getById, requireApp, canAccess, accessOf, create, update, install, isInstalling, remove, listMembers, memberCandidates, addMember, updateMember, removeMember, APP_PERMISSIONS, choosePort, TEMPLATES, appsDir, backupsDir };
+  return { list, get, getById, requireApp, canAccess, accessOf, create, update, updateResources, install, isInstalling, remove, listMembers, memberCandidates, addMember, updateMember, removeMember, APP_PERMISSIONS, choosePort, TEMPLATES, appsDir, backupsDir };
 }
 
 module.exports = { createApps };

@@ -29,6 +29,54 @@ export async function mount(root) {
   function render() {
     const versions = state.versions.length ? state.versions : ['18', '20', '22', '24'];
     const installed = state.installed || [];
+    const isAdmin = state.user?.role === 'admin';
+    // Custom resource per server (ala Pterodactyl): 0 = ∞ unlimited,
+    // swap -1 = ∞. Hanya administrator yang boleh mengubahnya.
+    const cpuLim = Number(app.cpu_limit) || 0;
+    const memLim = Number(app.mem_limit) || 0;
+    const diskLim = Number(app.disk_limit) || 0;
+    const swapLim = Number(app.swap_limit) || 0;
+    const pidsLim = app.pids_limit === undefined || app.pids_limit === null ? 512 : Number(app.pids_limit);
+    const ioLim = Number(app.io_weight) || 0;
+    const fmtCpuLim = (v) => (v > 0 ? `${v}% (${String(v / 100).replace('.', ',')} core)` : '∞ unlimited');
+    const fmtMibLim = (v) => (v > 0 ? `${v} MiB` : '∞ unlimited');
+    const fmtSwapLim = (v) => (v === -1 ? '∞ unlimited' : v > 0 ? `${v} MiB` : 'mati (0)');
+    const fmtPidsLim = (v) => (v > 0 ? `${v}` : '∞ unlimited');
+    function resourceRow({ label, inputId, toggleId, value, unlimited, hint, min = 0, step = 1, max }) {
+      return `<div class="fld"><span class="fl">${label}</span>
+        <div style="display:flex;gap:10px;align-items:center">
+          <input class="in mono" id="${inputId}" type="number" min="${min}" step="${step}"${max ? ` max="${max}"` : ''} value="${value}" style="flex:1" ${unlimited ? 'disabled' : ''}>
+          <label class="sw" style="margin:0;white-space:nowrap"><span>∞</span><button type="button" class="tg ${unlimited ? 'on' : ''}" id="${toggleId}" role="switch" aria-checked="${unlimited ? 'true' : 'false'}" title="Unlimited"><i></i></button></label>
+        </div>
+        <span class="tiny muted" style="display:block;margin-top:4px">${hint}</span></div>`;
+    }
+    const resourcesCard = isAdmin
+      ? `<div class="card" style="margin-bottom:20px">
+          <div class="ch"><h2>Batas sumber daya</h2><span class="tiny muted">khusus administrator · 0/∞ = unlimited</span></div>
+          <div class="grid2" style="gap:12px">
+            ${resourceRow({ label: 'CPU (% dari 1 core)', inputId: 'fCpu', toggleId: 'swCpuUnl', value: cpuLim > 0 ? cpuLim : '', unlimited: cpuLim === 0, hint: '100% = 1 core · 200% = 2 core · ∞ = unlimited', min: 5, step: 5, max: 10000 })}
+            ${resourceRow({ label: 'Memori (MiB)', inputId: 'fMem', toggleId: 'swMemUnl', value: memLim > 0 ? memLim : '', unlimited: memLim === 0, hint: '0/∞ = tanpa batas RAM (MemoryMax)', min: 32 })}
+            ${resourceRow({ label: 'Disk (MiB)', inputId: 'fDisk', toggleId: 'swDiskUnl', value: diskLim > 0 ? diskLim : '', unlimited: diskLim === 0, hint: '0/∞ = tanpa kuota disk panel', min: 32 })}
+            ${resourceRow({ label: 'Swap (MiB)', inputId: 'fSwap', toggleId: 'swSwapUnl', value: swapLim > 0 ? swapLim : 0, unlimited: swapLim === -1, hint: '0 = swap mati · ∞ = swap unlimited', min: 0 })}
+            ${resourceRow({ label: 'Proses / thread (PID)', inputId: 'fPids', toggleId: 'swPidsUnl', value: pidsLim > 0 ? pidsLim : '', unlimited: pidsLim === 0, hint: 'cgroup TasksMax · 0/∞ = unlimited', min: 16 })}
+            <div class="fld"><span class="fl">IO weight</span>
+              <input class="in mono" id="fIo" type="number" min="0" max="1000" step="10" value="${ioLim}">
+              <span class="tiny muted" style="display:block;margin-top:4px">Relatif antar-server: 0 = default · 10–1000</span></div>
+          </div>
+          <label class="fld" style="margin-top:12px"><span class="fl">Maks backup server ini (0 = ikuti global panel)</span><input class="in mono" id="fBackupLimit" type="number" min="0" max="1000" value="${Number(app.backup_limit) || 0}"></label>
+          <p class="tiny muted" style="margin:0">CPU/RAM/swap/PID ditegakkan lewat cgroup bila systemd tersedia; disk dipantau panel. Perubahan berlaku mulai restart proses berikutnya.</p>
+        </div>`
+      : `<div class="card" style="margin-bottom:20px">
+          <div class="ch"><h2>Batas sumber daya</h2><span class="tiny muted">diatur administrator</span></div>
+          <div class="kvline"><span>CPU</span><b>${fmtCpuLim(cpuLim)}</b></div>
+          <div class="kvline"><span>Memori</span><b>${fmtMibLim(memLim)}</b></div>
+          <div class="kvline"><span>Disk</span><b>${fmtMibLim(diskLim)}</b></div>
+          <div class="kvline"><span>Swap</span><b>${fmtSwapLim(swapLim)}</b></div>
+          <div class="kvline"><span>Proses / thread</span><b>${fmtPidsLim(pidsLim)}</b></div>
+          <div class="kvline"><span>IO weight</span><b>${ioLim > 0 ? ioLim : 'default (0)'}</b></div>
+          <label class="fld" style="margin-top:12px"><span class="fl">Maks backup server ini (0 = ikuti global panel)</span><input class="in mono" id="fBackupLimit" type="number" min="0" max="1000" value="${Number(app.backup_limit) || 0}"></label>
+          <p class="tiny muted" style="margin:0">Batas resource ditetapkan administrator panel dan tidak dapat diubah dari akun ini.</p>
+        </div>`;
     root.innerHTML = `
       ${pageHead({
         title: 'Startup',
@@ -79,16 +127,7 @@ export async function mount(root) {
               <button class="btn" id="btnOpenConsole">${icon('terminal')} Buka konsol</button>
             </div>
           </div>
-          <div class="card" style="margin-bottom:20px">
-            <div class="ch"><h2>Batas sumber daya</h2><span class="tiny muted">soft limit</span></div>
-            <div class="grid3" style="gap:12px">
-              <label class="fld"><span class="fl">vCPU</span><input class="in mono" id="fCpu" type="number" min="1" max="64" value="${app.cpu_limit}"></label>
-              <label class="fld"><span class="fl">Memori (MiB)</span><input class="in mono" id="fMem" type="number" min="64" value="${app.mem_limit}"></label>
-              <label class="fld"><span class="fl">Disk (MiB)</span><input class="in mono" id="fDisk" type="number" min="64" value="${app.disk_limit}"></label>
-            </div>
-            <label class="fld" style="margin-top:12px"><span class="fl">Maks backup server ini (0 = ikuti global panel)</span><input class="in mono" id="fBackupLimit" type="number" min="0" max="1000" value="${Number(app.backup_limit) || 0}"></label>
-            <p class="tiny muted" style="margin:0">CPU/RAM ditegakkan lewat cgroup sejak P1; disk dan backup dipantau panel.</p>
-          </div>
+          ${resourcesCard}
           <div class="card">
             <div class="ch"><h2>Runtime Node.js</h2><span class="tiny muted">${installed.length} terpasang</span></div>
             ${versions
@@ -123,6 +162,16 @@ export async function mount(root) {
         e.currentTarget.classList.toggle('on', enabled);
         e.currentTarget.setAttribute('aria-checked', enabled ? 'true' : 'false');
         e.currentTarget.dataset.changed = '1';
+      });
+    }
+    // Toggle ∞ (unlimited) per resource: aktif = input terkait nonaktif.
+    for (const [toggleId, inputId] of [['swCpuUnl', 'fCpu'], ['swMemUnl', 'fMem'], ['swDiskUnl', 'fDisk'], ['swSwapUnl', 'fSwap'], ['swPidsUnl', 'fPids']]) {
+      root.querySelector(`#${toggleId}`)?.addEventListener('click', (e) => {
+        const on = !e.currentTarget.classList.contains('on');
+        e.currentTarget.classList.toggle('on', on);
+        e.currentTarget.setAttribute('aria-checked', on ? 'true' : 'false');
+        const input = root.querySelector(`#${inputId}`);
+        if (input) input.disabled = on;
       });
     }
     root.querySelector('#btnSave')?.addEventListener('click', save);
@@ -179,6 +228,27 @@ export async function mount(root) {
 
   async function save() {
     const get = (id) => root.querySelector(`#${id}`);
+    const isAdmin = state.user?.role === 'admin';
+    const resValue = (inputId, toggleId, unlimitedValue) => {
+      if (get(toggleId)?.classList.contains('on')) return unlimitedValue;
+      const v = Number(get(inputId)?.value);
+      return Number.isFinite(v) ? v : 0;
+    };
+    // Resource hanya dikirim admin; non-admin tidak bisa mengubahnya (403 di server).
+    const resources = isAdmin
+      ? {
+          cpu_limit: resValue('fCpu', 'swCpuUnl', 0),
+          mem_limit: resValue('fMem', 'swMemUnl', 0),
+          disk_limit: resValue('fDisk', 'swDiskUnl', 0),
+          swap_limit: resValue('fSwap', 'swSwapUnl', -1),
+          pids_limit: resValue('fPids', 'swPidsUnl', 0),
+          io_weight: Math.max(0, Math.floor(Number(get('fIo')?.value) || 0)),
+        }
+      : {};
+    const resChanged = Object.entries(resources).some(([key, value]) => {
+      const current = app[key] === undefined || app[key] === null ? (key === 'pids_limit' ? 512 : 0) : Number(app[key]);
+      return current !== Number(value);
+    });
     const body = {
       name: get('fName').value.trim(),
       main_file: get('fMain').value.trim(),
@@ -187,9 +257,7 @@ export async function mount(root) {
       package_manager: get('fPm').value,
       env: get('fEnv').value,
       port: Number(get('fPort').value),
-      cpu_limit: Number(get('fCpu').value),
-      mem_limit: Number(get('fMem').value),
-      disk_limit: Number(get('fDisk').value),
+      ...resources,
       backup_limit: Math.max(0, Math.floor(Number(get('fBackupLimit')?.value) || 0)),
       auto_start: get('fAutoStart').classList.contains('on'),
       auto_restart: get('fAutoRestart').classList.contains('on'),
@@ -204,6 +272,20 @@ export async function mount(root) {
       if (idx >= 0) state.apps[idx] = { ...state.apps[idx], ...app };
       window.dispatchEvent(new CustomEvent('np:apps'));
       toast('Konfigurasi disimpan', 'ok');
+      if (resChanged && app.running) {
+        const restartNow = await confirmDialog(
+          'Batas sumber daya berubah dan baru berlaku setelah proses restart. Restart server sekarang?',
+          { title: 'Resource berubah', okLabel: 'Restart sekarang' }
+        );
+        if (restartNow) {
+          try {
+            await api(`/api/apps/${app.slug}/restart`, { method: 'POST', body: {} });
+            toast('Server di-restart dengan batas resource baru', 'ok');
+          } catch (err) {
+            toast(err.message, 'err');
+          }
+        }
+      }
       await load();
     } catch (err) {
       toast(err.message, 'err');

@@ -69,6 +69,7 @@ function createAuth(db) {
       role: row.role,
       expires_at: row.expires_at || null,
       suspended_at: row.suspended_at || null,
+      session_expires_at: row.session_expires_at || null,
     };
   }
 

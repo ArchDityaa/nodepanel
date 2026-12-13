@@ -9,6 +9,17 @@ const QRCode = require('qrcode');
 const { safeJoin, isPortFree, randomId } = require('./util');
 const { TEMPLATES } = require('./templates');
 const { createArchive } = require('./archive');
+const { normalizeCpu, normalizeMiB, normalizeSwap, normalizePids, normalizeIoWeight } = require('./resources');
+
+// Validasi nilai default resource panel (Pengaturan → default_*_limit).
+const DEFAULT_RESOURCE_NORMALIZERS = {
+  default_cpu_limit: normalizeCpu,
+  default_mem_limit: (v) => normalizeMiB(v, 'Memori'),
+  default_disk_limit: (v) => normalizeMiB(v, 'Disk'),
+  default_swap_limit: normalizeSwap,
+  default_pids_limit: normalizePids,
+  default_io_weight: normalizeIoWeight,
+};
 
 function createRoutes(ctx) {
   const {
@@ -25,6 +36,7 @@ function createRoutes(ctx) {
     tunnel,
     runtimes,
     ptyManager,
+    sandbox,
     settingsHelpers,
     broadcast,
     dataDir,
@@ -62,7 +74,7 @@ function createRoutes(ctx) {
     return row;
   }
 
-  const archive = createArchive({ dataDir, getSetting });
+  const archive = createArchive({ dataDir, getSetting, sandbox });
   archive.cleanupTmp(0);
 
   // Arsip yang sudah diunggah untuk wizard import (berlaku 15 menit).
@@ -228,8 +240,23 @@ function createRoutes(ctx) {
   });
 
   app.get('/api/me', (req, res) => {
+    // Ringkasan akun sendiri untuk modal detail akun di sidebar. Semua
+    // dihitung dari req.user.id — tidak ada parameter user lain.
+    const accountRow = db.prepare('SELECT created_at FROM users WHERE id = ?').get(req.user.id);
+    const sessionsActive = req.user.apiKey
+      ? 0
+      : db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND expires_at > ?').get(req.user.id, Date.now()).n;
     res.json({
-      user: { ...req.user, totp_enabled: auth.totpStatus(req.user.id).enabled },
+      user: {
+        ...req.user,
+        created_at: accountRow?.created_at || null,
+        totp_enabled: auth.totpStatus(req.user.id).enabled,
+      },
+      account: {
+        sessions_active: sessionsActive,
+        session_expires_at: req.user.session_expires_at || null,
+        via_api_key: !!req.user.apiKey,
+      },
       csrf: req.user.csrf,
       settings: settingsHelpers.publicSettings(),
       tunnel: tunnel.publicState(),
@@ -349,7 +376,17 @@ function createRoutes(ctx) {
         'max_log_mb',
         'cgroup_enforcement',
         'app_unix_isolation',
+        'default_cpu_limit',
+        'default_mem_limit',
+        'default_disk_limit',
+        'default_swap_limit',
+        'default_pids_limit',
+        'default_io_weight',
       ];
+      // Validasi default resource di muka (0 = unlimited sesuai konvensi field).
+      for (const key of Object.keys(DEFAULT_RESOURCE_NORMALIZERS)) {
+        if (req.body[key] !== undefined) req.body[key] = DEFAULT_RESOURCE_NORMALIZERS[key](req.body[key]);
+      }
       for (const key of allowed) {
         if (req.body[key] === undefined) continue;
         let value = req.body[key];
@@ -462,6 +499,19 @@ function createRoutes(ctx) {
         req.body.port = port;
       }
       const updated = apps.update(req.params.slug, req.body || {}, req.user);
+      broadcast({ type: 'apps-changed' });
+      res.json({ app: updated });
+    })
+  );
+
+  // Custom resource per server — hanya administrator (ala Pterodactyl).
+  // Pemilik/anggota server hanya bisa melihatnya (read-only di UI Startup).
+  app.patch(
+    '/api/apps/:slug/resources',
+    auth.requireAdmin,
+    wrap(async (req, res) => {
+      apps.requireApp(req.params.slug, req.user, 'startup');
+      const updated = apps.updateResources(req.params.slug, req.body || {}, req.user);
       broadcast({ type: 'apps-changed' });
       res.json({ app: updated });
     })
@@ -643,9 +693,17 @@ function createRoutes(ctx) {
             ...node,
             apps_total: nodeApps.length,
             apps_running: nodeApps.filter((a) => a.running).length,
-            quota_cpu_vcpu: nodeApps.reduce((n, a) => n + (Number(a.cpu_limit) || 0), 0),
+            quota_cpu_percent: nodeApps.reduce((n, a) => n + (Number(a.cpu_limit) || 0), 0),
+            quota_cpu_vcpu: nodeApps.reduce((n, a) => n + (Number(a.cpu_limit) || 0), 0) / 100,
             quota_mem_mib: nodeApps.reduce((n, a) => n + (Number(a.mem_limit) || 0), 0),
             quota_disk_mib: nodeApps.reduce((n, a) => n + (Number(a.disk_limit) || 0), 0),
+            unlimited: {
+              cpu: nodeApps.filter((a) => !(Number(a.cpu_limit) > 0)).length,
+              mem: nodeApps.filter((a) => !(Number(a.mem_limit) > 0)).length,
+              disk: nodeApps.filter((a) => !(Number(a.disk_limit) > 0)).length,
+              swap: nodeApps.filter((a) => Number(a.swap_limit) === -1).length,
+              pids: nodeApps.filter((a) => a.pids_limit !== undefined && !(Number(a.pids_limit) > 0)).length,
+            },
           };
         });
       res.json({
@@ -849,6 +907,8 @@ function createRoutes(ctx) {
       const rel = String(req.query.path || '');
       if (!rel) return res.status(400).json({ error: 'Path arsip wajib diisi.' });
       const target = files.resolve(req.params.slug, rel);
+      sandbox?.grantPanelAccess?.(path.dirname(target));
+      sandbox?.grantPanelAccess?.(target);
       if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {
         return res.status(404).json({ error: 'Arsip tidak ditemukan.' });
       }
@@ -864,6 +924,8 @@ function createRoutes(ctx) {
       const rel = String(body.path || '');
       if (!rel) return res.status(400).json({ error: 'Path arsip wajib diisi.' });
       const file = files.resolve(appData.slug, rel);
+      sandbox?.grantPanelAccess?.(path.dirname(file));
+      sandbox?.grantPanelAccess?.(file);
       if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
         return res.status(404).json({ error: 'Arsip tidak ditemukan.' });
       }
@@ -972,6 +1034,8 @@ function createRoutes(ctx) {
       apps.requireApp(req.params.slug, req.user, 'files.read');
       const rel = String(req.query.path || '');
       const target = files.resolve(req.params.slug, rel);
+      sandbox?.grantPanelAccess?.(path.dirname(target));
+      sandbox?.grantPanelAccess?.(target);
       if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {
         return res.status(404).json({ error: 'File tidak ditemukan.' });
       }
@@ -1000,8 +1064,19 @@ function createRoutes(ctx) {
         bb.on('file', (_name, file, info) => {
           const filename = path.basename(info.filename || 'upload.bin');
           const rel = dir ? `${dir}/${filename}` : filename;
-          const target = files.resolve(req.params.slug, rel);
-          fs.mkdirSync(path.dirname(target), { recursive: true });
+          // Siapkan target: perbaiki ACL panel pada folder/file existing
+          // milik user aplikasi (upload bisa gagal EACCES di subfolder
+          // buatan proses aplikasi), dan catat apakah file sudah ada agar
+          // file BARU bisa diserahkan kepemilikannya ke user aplikasi.
+          let prepared;
+          try {
+            prepared = files.prepareWrite(req.params.slug, rel);
+          } catch (err) {
+            file.resume();
+            reject(err);
+            return;
+          }
+          const { target, existed } = prepared;
           const ws = fs.createWriteStream(target);
           const done = new Promise((resolveWrite, rejectWrite) => {
             file.on('limit', () => {
@@ -1009,6 +1084,7 @@ function createRoutes(ctx) {
               rejectWrite(new Error(`Ukuran file melebihi ${maxMb} MiB.`));
             });
             ws.on('finish', () => {
+              files.finishWrite(req.params.slug, rel, existed);
               uploaded.push({ name: filename, path: rel, size: fs.statSync(target).size });
               resolveWrite();
             });

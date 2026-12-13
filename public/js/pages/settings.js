@@ -46,6 +46,11 @@ export async function mount(root) {
   }
 
   function render() {
+    const defRes = (key, fallback) => {
+      const v = settings[key];
+      const n = Number(v);
+      return v === undefined || v === null || v === '' || !Number.isFinite(n) ? fallback : n;
+    };
     root.innerHTML = `
       ${pageHead({
         title: 'Pengaturan',
@@ -87,6 +92,17 @@ export async function mount(root) {
           </div>
           <div class="grid3" style="gap:12px">
             <label class="fld"><span class="fl">Maks log / aplikasi (MiB)</span><input class="in mono" id="sMaxLog" type="number" min="1" max="1024" value="${Number(settings.max_log_mb) || 10}"></label>
+          </div>
+          <p class="tiny muted" style="margin:14px 0 4px"><b>Default resource server baru</b> — 0 = unlimited (swap: 0 = mati). Hanya admin yang dapat mengubah limit per server.</p>
+          <div class="grid3" style="gap:12px">
+            <label class="fld"><span class="fl">CPU default (% core)</span><input class="in mono" id="sDefCpu" type="number" min="0" step="5" max="10000" value="${defRes('default_cpu_limit', 100)}"></label>
+            <label class="fld"><span class="fl">Memori default (MiB)</span><input class="in mono" id="sDefMem" type="number" min="0" value="${defRes('default_mem_limit', 1024)}"></label>
+            <label class="fld"><span class="fl">Disk default (MiB)</span><input class="in mono" id="sDefDisk" type="number" min="0" value="${defRes('default_disk_limit', 5120)}"></label>
+          </div>
+          <div class="grid3" style="gap:12px">
+            <label class="fld"><span class="fl">Swap default (MiB)</span><input class="in mono" id="sDefSwap" type="number" value="${defRes('default_swap_limit', 0)}"></label>
+            <label class="fld"><span class="fl">PID default</span><input class="in mono" id="sDefPids" type="number" min="0" value="${defRes('default_pids_limit', 512)}"></label>
+            <label class="fld"><span class="fl">IO weight default</span><input class="in mono" id="sDefIo" type="number" min="0" max="1000" step="10" value="${defRes('default_io_weight', 0)}"></label>
           </div>
           <label class="sw" style="margin:2px 0 6px"><span>Aktifkan tunnel otomatis saat panel mulai</span><button class="tg ${settings.tunnel_auto ? 'on' : ''}" id="sTunnelAuto" role="switch" aria-checked="${settings.tunnel_auto ? 'true' : 'false'}"><i></i></button></label>
           <label class="sw" style="margin:2px 0 6px"><span>Penegakan CPU/RAM per aplikasi (cgroup)</span><button class="tg ${settings.cgroup_enforcement !== false ? 'on' : ''}" id="sCgroup" role="switch" aria-checked="${settings.cgroup_enforcement !== false ? 'true' : 'false'}"><i></i></button></label>
@@ -326,6 +342,10 @@ export async function mount(root) {
   }
 
   async function save() {
+    const numOr = (sel, fallback) => {
+      const v = Number(root.querySelector(sel)?.value);
+      return Number.isFinite(v) ? v : fallback;
+    };
     const body = {
       panel_name: root.querySelector('#sName').value.trim() || 'NodePanel',
       timezone: root.querySelector('#sTz').value,
@@ -340,6 +360,12 @@ export async function mount(root) {
       grace_period_days: Number(root.querySelector('#sGrace')?.value) || 7,
       default_expiry_days: Number(root.querySelector('#sDefaultExpiry')?.value) || 30,
       max_log_mb: Number(root.querySelector('#sMaxLog')?.value) || 10,
+      default_cpu_limit: numOr('#sDefCpu', 100),
+      default_mem_limit: numOr('#sDefMem', 1024),
+      default_disk_limit: numOr('#sDefDisk', 5120),
+      default_swap_limit: numOr('#sDefSwap', 0),
+      default_pids_limit: numOr('#sDefPids', 512),
+      default_io_weight: numOr('#sDefIo', 0),
       tunnel_auto: root.querySelector('#sTunnelAuto').classList.contains('on'),
       cgroup_enforcement: root.querySelector('#sCgroup')?.classList.contains('on') ?? true,
       app_unix_isolation: root.querySelector('#sUnixIso')?.classList.contains('on') ?? true,

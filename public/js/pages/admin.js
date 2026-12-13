@@ -161,7 +161,7 @@ export async function mount(root) {
         <div class="card"><div class="sh"><span>Masa aktif ≤ 7 hari</span>${icon('clock')}</div><b class="v">${dash.users.expiring_7d}</b><p class="nt">${dash.users.expired} sudah habis — periksa halaman Pengguna</p></div>
         <div class="card"><div class="sh"><span>Anggota server</span>${icon('users')}</div><b class="v">${dash.members_total}</b><p class="nt">subuser di semua server</p></div>
         <div class="card"><div class="sh"><span>Backup tersimpan</span>${icon('backup')}</div><b class="v">${dash.backups_total}</b><p class="nt">di seluruh panel</p></div>
-        <div class="card"><div class="sh"><span>Kuota CPU terjual</span>${icon('hexagon')}</div><b class="v">${dash.nodes.reduce((n, x) => n + (x.quota_cpu_vcpu || 0), 0)}<small> vCPU</small></b><p class="nt">dari ${system?.cpu?.cores || '—'} core host</p></div>
+        <div class="card"><div class="sh"><span>Kuota CPU terjual</span>${icon('hexagon')}</div><b class="v">${dash.nodes.reduce((n, x) => n + (x.quota_cpu_vcpu || 0), 0)}<small> vCPU</small></b><p class="nt">dari ${system?.cpu?.cores || '—'} core host${dash.nodes.reduce((n, x) => n + (x.unlimited?.cpu || 0), 0) ? ` · ${dash.nodes.reduce((n, x) => n + (x.unlimited?.cpu || 0), 0)} server CPU ∞` : ''}</p></div>
       </section>
       <section class="card">
         <div class="ch"><h2>Node & kapasitas</h2><span class="tiny muted">kuota = jumlah limit semua server di node</span></div>
@@ -174,9 +174,9 @@ export async function mount(root) {
                 <td data-label="Lokasi">${esc(n.location || '—')}</td>
                 <td class="mono nowrap" data-label="Alamat">${esc(n.address || '—')}</td>
                 <td class="nowrap" data-label="Server">${n.apps_running} jalan / ${n.apps_total} total</td>
-                <td class="nowrap" data-label="Kuota CPU">${n.quota_cpu_vcpu} vCPU</td>
-                <td class="nowrap" data-label="Kuota RAM">${fmtBytes((n.quota_mem_mib || 0) * 1048576)}</td>
-                <td class="nowrap" data-label="Kuota Disk">${fmtBytes((n.quota_disk_mib || 0) * 1048576)}</td>
+                <td class="nowrap" data-label="Kuota CPU">${n.quota_cpu_vcpu} vCPU${n.unlimited?.cpu ? ` + ∞×${n.unlimited.cpu}` : ''}</td>
+                <td class="nowrap" data-label="Kuota RAM">${fmtBytes((n.quota_mem_mib || 0) * 1048576)}${n.unlimited?.mem ? ` + ∞×${n.unlimited.mem}` : ''}</td>
+                <td class="nowrap" data-label="Kuota Disk">${fmtBytes((n.quota_disk_mib || 0) * 1048576)}${n.unlimited?.disk ? ` + ∞×${n.unlimited.disk}` : ''}</td>
               </tr>`
             )
             .join('')}</tbody>

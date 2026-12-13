@@ -181,7 +181,9 @@ function createStats({ db, dataDir, manager, broadcast }) {
           const dt = (now - prev.at) / 1000;
           cpu = ((ticks - prev.ticks) / 100 / dt) * 100;
         }
-        cpu = Math.max(0, Math.min(100, Math.round(cpu * 10) / 10));
+        // Persen dari SATU core; app multi-core (custom resource >100%) bisa
+        // melewati 100 — UI membandingkannya terhadap kuota cpu_limit.
+        cpu = Math.max(0, Math.round(cpu * 10) / 10);
         lastCpu.set(app.slug, { ticks, at: now });
         const entry = {
           cpu,

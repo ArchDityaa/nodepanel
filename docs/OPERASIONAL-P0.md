@@ -119,8 +119,9 @@ aplikasi, instalasi dependensi, perintah jadwal kustom, dan (user-nya
 saja) Terminal aplikasi:
 
 - **CPU/RAM ditegakkan lewat cgroup v2** (`systemd-run --user --scope`):
-  `CPUQuota = cpu_limit × 100%`, `MemoryMax = mem_limit MiB`,
-  `MemorySwapMax = 0`, `TasksMax = 512`. Batas diambil dari kolom per
+  `CPUQuota = cpu_limit%`, `MemoryMax = mem_limit MiB`,
+  `MemorySwapMax` dari `swap_limit`, `TasksMax` dari `pids_limit`, dan
+  `IOWeight` dari `io_weight` (detail Fase R di bawah). Batas diambil dari kolom per
   server yang diatur di halaman Startup. Aplikasi yang melampaui RAM
   dihentikan kernel (OOM, exit 137) — itu penegakannya, bukan sekadar
   tampilan. Toggle: Pengaturan → "Penegakan CPU/RAM per aplikasi (cgroup)".
@@ -142,6 +143,34 @@ Sisa batas yang masih terbuka: Terminal **Host** (admin saja) tetap
 sebagai user panel; kuota disk tetap ditegakkan pemantau panel
 (bukan cgroup). Tetap pasarkan sebagai beta terbatas sampai isolasi
 ini teruji di trafik nyata.
+
+## Fase R — Custom resource per server (ala Pterodactyl)
+
+Setiap server punya alokasi resource sendiri yang **hanya administrator**
+yang boleh mengubahnya (pemilik/anggota hanya melihat read-only):
+
+- `cpu_limit` — persen dari 1 core (`100` = 1 vCPU, `50` = 0,5 core).
+  Migrasi dari skema lama (vCPU integer) dikali 100 secara otomatis.
+- `mem_limit` / `disk_limit` — MiB; disk tetap ditegakkan pemantau panel.
+- `swap_limit` — MiB; `0` = swap mati, `-1` = unlimited.
+- `pids_limit` — cgroup `TasksMax`; `io_weight` — bobot IO relatif (10–1000, `0` = default).
+- **Unlimited**: CPU/memori/disk/PID bernilai `0` (swap `-1`) membuat properti
+  cgroup terkait tidak ditulis / `infinity` — ala Pterodactyl. Satu app
+  unlimited dapat menghabiskan host, jadi UI meminta konfirmasi implisit
+  lewat toggle ∞ yang disengaja; jangan beri unlimited ke tenant tak tepercaya.
+
+Diatur dari: modal **Buat Server** (admin saja, operator mendapat default
+panel), halaman **Startup** (kartu Batas sumber daya), endpoint khusus
+`PATCH /api/apps/:slug/resources` (admin), dan default panel di
+**Pengaturan → Default resource server baru**. Perubahan tercatat di audit
+(`app.update` dengan diff lama→baru) dan berlaku mulai **restart proses
+berikutnya**; halaman Startup menawarkan restart cepat setelah simpan.
+Alias API yang diterima: `cpu_percent`, `memory_mb`, `disk_mb`, `swap_mb`,
+`tasks_limit`. Validasi & normalisasi terpusat di `src/resources.js`;
+properti cgroup dibangun fungsi murni `buildCgroupProps()` di
+`src/sandbox.js`. Bila `systemd-run` tidak tersedia, penegakan CPU/RAM tetap
+nonaktif seperti sebelumnya (tercatat di log konsol) — unlimited/finite
+tidak mengubah fallback itu.
 
 ## Fase C — Anggota server (subusers) dengan izin granul
 

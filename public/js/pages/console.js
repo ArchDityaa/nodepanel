@@ -29,9 +29,21 @@ const TEMPLATE_FALLBACK = [
 
 function limitLabel(mb) {
   const n = Number(mb) || 0;
+  if (!n) return '∞ unlimited';
   if (n >= 1024 && n % 1024 === 0) return `${n / 1024} GiB`;
   if (n >= 1024) return `${(n / 1024).toFixed(1).replace('.', ',')} GiB`;
   return `${n} MiB`;
+}
+
+function swapLabel(app) {
+  const n = Number(app?.swap_limit) || 0;
+  if (n === -1) return '∞ unlimited';
+  return n > 0 ? `${n} MiB` : 'mati';
+}
+
+function pidsLabel(app) {
+  const n = app?.pids_limit === undefined || app?.pids_limit === null ? 512 : Number(app.pids_limit);
+  return n > 0 ? `${n}` : '∞ unlimited';
 }
 
 function fmtCpu(value) {
@@ -41,14 +53,18 @@ function fmtCpu(value) {
 }
 
 // Label kuota CPU untuk kartu statistik: nilai collector adalah persen dari
-// SATU core (100% = satu core penuh), sedangkan batasnya cpu_limit vCPU
-// (cgroup CPUQuota=cpu_limit*100%). Tanpa label eksplisit, "0% / 100%" terbaca
-// seperti bug/stuck padahal app memang idle — tampilkan kuota sebenarnya.
+// SATU core (100% = satu core penuh), sedangkan batasnya cpu_limit dalam
+// persen ala Pterodactyl (100 = 1 core, 0 = ∞). Tanpa label eksplisit,
+// "0% / 100%" terbaca seperti bug/stuck padahal app memang idle — tampilkan
+// kuota sebenarnya.
 // app diteruskan sebagai parameter: `current` adalah closure di dalam mount(),
 // tidak terjangkau dari top-level module.
 function cpuQuotaLabel(app) {
-  const n = Number(app?.cpu_limit) || 1;
-  return Number.isInteger(n) ? `${n} core` : `${String(n).replace('.', ',')} core`;
+  const n = Number(app?.cpu_limit) || 0;
+  if (!n) return '∞ unlimited';
+  const cores = n / 100;
+  const coresLabel = Number.isInteger(cores) ? `${cores}` : `${String(cores).replace('.', ',')}`;
+  return `${n}% · ${coresLabel} core`;
 }
 
 function fmtMem(value) {
@@ -150,13 +166,15 @@ export async function mount(root, { refreshChrome } = {}) {
 
   function statHtml() {
     const s = currentStats || {};
-    const memLimit = Number(current.mem_limit) || 1024;
-    const diskLimit = Number(current.disk_limit) || 5120;
-    const cpu = Math.min(100, Number(s.cpu) || 0);
+    const memLimit = Number(current.mem_limit) || 0;
+    const diskLimit = Number(current.disk_limit) || 0;
+    const cpuQuota = Number(current.cpu_limit) || 0;
+    const cpu = Number(s.cpu) || 0;
+    const cpuPct = cpuQuota > 0 ? Math.min(100, (cpu / cpuQuota) * 100) : Math.min(100, cpu);
     const memMb = (Number(s.mem) || 0) / 1048576;
-    const memPct = Math.min(100, (memMb / memLimit) * 100);
+    const memPct = memLimit > 0 ? Math.min(100, (memMb / memLimit) * 100) : 0;
     const diskBytes = Number(s.disk) || 0;
-    const diskPct = Math.min(100, (diskBytes / (diskLimit * 1048576)) * 100);
+    const diskPct = diskLimit > 0 ? Math.min(100, (diskBytes / (diskLimit * 1048576)) * 100) : 0;
     const net = netValues();
     const netRate = fmtRate(net.rx);
     const [netNum, netUnit] = netRate.split(' ');
@@ -166,7 +184,7 @@ export async function mount(root, { refreshChrome } = {}) {
     return `
       <div class="card"><div class="sh"><span>CPU</span>${icon('cpu')}</div>
         <b class="v" id="cpuVal">${fmtCpu(cpu)}<small> / ${cpuQuotaLabel(current)}</small></b>
-        <div class="bar"><i id="cpuBar" style="width:${cpu}%"></i></div>
+        <div class="bar"><i id="cpuBar" style="width:${cpuPct}%"></i></div>
         <span id="cpuSpark">${sparkline(cpuHist, { min: 0 })}</span></div>
       <div class="card"><div class="sh"><span>Memori</span>${icon('memory')}</div>
         <b class="v" id="memVal">${fmtMem(memMb)}<small> / ${limitLabel(memLimit)}</small></b>
@@ -190,7 +208,7 @@ export async function mount(root, { refreshChrome } = {}) {
       <div class="kv"><span>Runtime</span><b>Node.js ${esc(current.runtime_version)}</b></div>
       <div class="kv"><span>Perintah startup</span><b class="mono">${esc(current.start_command)}</b></div>
       <div class="kv"><span>Lokasi node</span><b>${esc(node.name || 'sg-01')} · ${esc(node.location || 'Singapura')}</b></div>
-      <div class="kv" style="border:0"><span>Batas sumber daya</span><b>${current.cpu_limit} vCPU · ${limitLabel(current.mem_limit)} · ${limitLabel(current.disk_limit)}</b></div>`;
+      <div class="kv" style="border:0"><span>Batas sumber daya</span><b>CPU ${cpuQuotaLabel(current)} · RAM ${limitLabel(current.mem_limit)} · Disk ${limitLabel(current.disk_limit)} · Swap ${swapLabel(current)} · PID ${pidsLabel(current)}</b></div>`;
   }
 
   function backupsHtml() {
@@ -479,18 +497,19 @@ export async function mount(root, { refreshChrome } = {}) {
   }
 
   function chartSeries() {
-    const memLimit = Number(current.mem_limit) || 1024;
-    const diskLimit = Number(current.disk_limit) || 5120;
+    const memLimit = Number(current.mem_limit) || 0;
+    const diskLimit = Number(current.disk_limit) || 0;
+    const cpuQuota = Number(current.cpu_limit) || 0;
     return [
-      { values: history.map((h) => h.cpu || 0), color: '#504B38' },
-      { values: history.map((h) => Math.min(100, ((h.mem || 0) / 1048576 / memLimit) * 100)), color: '#B9B28A' },
-      { values: history.map((h) => Math.min(100, ((h.disk || 0) / 1048576 / diskLimit) * 100)), color: '#8A8B5C' },
+      { values: history.map((h) => (cpuQuota > 0 ? ((h.cpu || 0) / cpuQuota) * 100 : h.cpu || 0)), color: '#504B38' },
+      { values: history.map((h) => (memLimit > 0 ? Math.min(100, ((h.mem || 0) / 1048576 / memLimit) * 100) : 0)), color: '#B9B28A' },
+      { values: history.map((h) => (diskLimit > 0 ? Math.min(100, ((h.disk || 0) / 1048576 / diskLimit) * 100) : 0)), color: '#8A8B5C' },
     ];
   }
 
   function grafikTabHtml() {
     return `<div style="padding:16px 18px 22px">
-      <div class="legend"><span><i></i>CPU (% dari 1 core)</span><span><i class="alt"></i>Memori (% kuota)</span><span><i class="disk"></i>Disk (% kuota)</span><span class="muted">150 sampel terakhir · 2 dtk</span></div>
+      <div class="legend"><span><i></i>CPU (% kuota)</span><span><i class="alt"></i>Memori (% kuota)</span><span><i class="disk"></i>Disk (% kuota)</span><span class="muted">150 sampel terakhir · 2 dtk</span></div>
       <div id="statChartWrap">${lineChart(chartSeries(), { max: 100 })}</div>
     </div>`;
   }
@@ -534,9 +553,11 @@ export async function mount(root, { refreshChrome } = {}) {
 
   function updateStatsDom() {
     const s = currentStats || {};
-    const memLimit = Number(current.mem_limit) || 1024;
-    const diskLimit = Number(current.disk_limit) || 5120;
-    const cpu = Math.min(100, Number(s.cpu) || 0);
+    const memLimit = Number(current.mem_limit) || 0;
+    const diskLimit = Number(current.disk_limit) || 0;
+    const cpuQuota = Number(current.cpu_limit) || 0;
+    const cpu = Number(s.cpu) || 0;
+    const cpuPct = cpuQuota > 0 ? Math.min(100, (cpu / cpuQuota) * 100) : Math.min(100, cpu);
     const memMb = (Number(s.mem) || 0) / 1048576;
     const diskBytes = Number(s.disk) || 0;
     const net = netValues();
@@ -552,11 +573,11 @@ export async function mount(root, { refreshChrome } = {}) {
     set('#netVal', `${netNum} <small>${netUnit} masuk</small>`);
     set('#netSub', `${fmtRate(net.tx)} keluar · total ${fmtBytes(net.total)}`);
     const cpuBar = root.querySelector('#cpuBar');
-    if (cpuBar) cpuBar.style.width = `${cpu}%`;
+    if (cpuBar) cpuBar.style.width = `${cpuPct}%`;
     const memBar = root.querySelector('#memBar');
-    if (memBar) memBar.style.width = `${Math.min(100, (memMb / memLimit) * 100)}%`;
+    if (memBar) memBar.style.width = `${memLimit > 0 ? Math.min(100, (memMb / memLimit) * 100) : 0}%`;
     const diskBar = root.querySelector('#diskBar');
-    if (diskBar) diskBar.style.width = `${Math.min(100, (diskBytes / (diskLimit * 1048576)) * 100)}%`;
+    if (diskBar) diskBar.style.width = `${diskLimit > 0 ? Math.min(100, (diskBytes / (diskLimit * 1048576)) * 100) : 0}%`;
     set('#cpuSpark', sparkline(history.map((h) => h.cpu || 0), { min: 0 }));
     set('#memSpark', sparkline(history.map((h) => (h.mem || 0) / 1048576), { min: 0 }));
     set('#diskSpark', sparkline(history.map((h) => (h.disk !== undefined ? h.disk : diskBytes) / 1048576), { min: 0 }));
@@ -703,7 +724,14 @@ export async function mount(root, { refreshChrome } = {}) {
         }, 350);
       }
     });
-    input.focus();
+    // Jangan autofocus di mobile/touch: focus() programatik membuka keyboard
+    // virtual dan memicu handler focus di atas (scrollIntoView), sehingga
+    // halaman otomatis meloncat ke konsol saat halaman dibuka. Desktop tetap
+    // autofocus agar bisa langsung mengetik; di mobile pengguna mengetuk
+    // inputnya sendiri bila ingin memakai keyboard.
+    const isTouchViewport =
+      window.matchMedia('(max-width: 860px)').matches || window.matchMedia('(pointer: coarse)').matches;
+    if (!isTouchViewport) input.focus();
   }
 
   function bindStatic() {

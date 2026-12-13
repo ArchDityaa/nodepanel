@@ -1,5 +1,10 @@
+// PENTING: semua file wajib mengimpor modul ini dengan query versi yang
+// SAMA persis (saat ini ?v=2). URL berbeda = instance state berbeda di
+// browser, yang membuat csrf kosong dan daftar app tidak terbagi
+// (gejala: "Token CSRF tidak valid" terus + server tidak tampil).
 export const state = {
   user: null,
+  account: {},
   csrf: '',
   settings: {},
   tunnel: { status: 'stopped', url: '', auto: true },
@@ -54,6 +59,7 @@ export async function api(path, { method = 'GET', body, headers = {} } = {}) {
 export async function loadSession() {
   const me = await api('/api/me');
   state.user = me.user;
+  state.account = me.account || {};
   state.csrf = me.csrf;
   state.settings = me.settings || {};
   state.tunnel = me.tunnel || state.tunnel;

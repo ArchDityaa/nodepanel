@@ -55,9 +55,12 @@ function openDb(dataDir) {
       public INTEGER NOT NULL DEFAULT 1,
       node_id TEXT NOT NULL DEFAULT 'local',
       owner_id TEXT,
-      cpu_limit INTEGER NOT NULL DEFAULT 1,
+      cpu_limit INTEGER NOT NULL DEFAULT 100,
       mem_limit INTEGER NOT NULL DEFAULT 1024,
       disk_limit INTEGER NOT NULL DEFAULT 5120,
+      swap_limit INTEGER NOT NULL DEFAULT 0,
+      pids_limit INTEGER NOT NULL DEFAULT 512,
+      io_weight INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -112,6 +115,17 @@ function openDb(dataDir) {
   addColumn('users', 'totp_secret', 'totp_secret TEXT');
   addColumn('users', 'totp_enabled', 'totp_enabled INTEGER NOT NULL DEFAULT 0');
   addColumn('apps', 'backup_limit', 'backup_limit INTEGER NOT NULL DEFAULT 0');
+  // --- Custom resource (Fase R): swap/PID/IO per server + CPU berbasis persen ---
+  // cpu_limit lama adalah vCPU integer (1 = 1 core). Skema baru ala Pterodactyl:
+  // persen dari 1 core (100 = 1 core, 0 = unlimited). Migrasi sekali jalan:
+  // nilai lama dikali 100, ditandai setting resource_limits_v2 agar idempoten.
+  addColumn('apps', 'swap_limit', 'swap_limit INTEGER NOT NULL DEFAULT 0');
+  addColumn('apps', 'pids_limit', 'pids_limit INTEGER NOT NULL DEFAULT 512');
+  addColumn('apps', 'io_weight', 'io_weight INTEGER NOT NULL DEFAULT 0');
+  if (getSetting('resource_limits_v2', null) === null) {
+    db.exec('UPDATE apps SET cpu_limit = CASE WHEN cpu_limit > 0 THEN cpu_limit * 100 ELSE 0 END');
+    setSetting('resource_limits_v2', true);
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS app_members (
       app_id TEXT NOT NULL,
@@ -211,6 +225,13 @@ function openDb(dataDir) {
     ['max_log_mb', 10],
     ['cgroup_enforcement', true],
     ['app_unix_isolation', true],
+    // Default resource server baru (0 = unlimited sesuai konvensi per field).
+    ['default_cpu_limit', 100],
+    ['default_mem_limit', 1024],
+    ['default_disk_limit', 5120],
+    ['default_swap_limit', 0],
+    ['default_pids_limit', 512],
+    ['default_io_weight', 0],
   ]) {
     if (getSetting(key, null) === null) setSetting(key, value);
   }

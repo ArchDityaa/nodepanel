@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { pipeline } = require('node:stream/promises');
 const { spawn, execFileSync } = require('node:child_process');
 const busboy = require('busboy');
 const { ensureDir, randomId } = require('./util');
@@ -188,8 +189,61 @@ function detectRoot(entries) {
   return { root, stripRoot: nested };
 }
 
-function createArchive({ dataDir, getSetting }) {
+/**
+ * Salin pohon `source` (staging milik panel) ke `dest` secara merge TANPA
+ * cpSync. `fs.cpSync` gagal EPERM pada pohon aplikasi milik user Unix
+ * `np_<slug>`: ia mencoba memberi chmod pada direktori/file existing yang
+ * bukan milik panel (ACL tulis tidak mengizinkan chmod), dan kegagalan itu
+ * terjadi setelah file existing terlanjur dibuka truncate — isi file bisa
+ * menjadi 0 byte. Di sini file existing hanya di-stream-tulis (truncate +
+ * isi baru, owner/mode tidak diubah), dan chmod hanya dilakukan pada file
+ * BARU buatan panel sendiri; file non-reguler selain symlink dilewati.
+ */
+async function copyTreeMerge(source, dest) {
+  async function walk(srcDir, dstDir) {
+    fs.mkdirSync(dstDir, { recursive: true });
+    const entries = fs.readdirSync(srcDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const src = path.join(srcDir, entry.name);
+      const dst = path.join(dstDir, entry.name);
+      const st = fs.lstatSync(src);
+      if (st.isSymbolicLink()) {
+        const link = fs.readlinkSync(src);
+        if (fs.existsSync(dst) || fs.lstatSync(dst, { throwIfNoEntry: false })) fs.rmSync(dst, { recursive: true, force: true });
+        fs.symlinkSync(link, dst);
+        continue;
+      }
+      if (st.isDirectory()) {
+        const dstStat = fs.lstatSync(dst, { throwIfNoEntry: false });
+        if (dstStat && !dstStat.isDirectory()) fs.rmSync(dst, { recursive: true, force: true });
+        await walk(src, dst);
+        continue;
+      }
+      if (!st.isFile()) continue;
+      const dstStat = fs.lstatSync(dst, { throwIfNoEntry: false });
+      if (dstStat && dstStat.isDirectory()) fs.rmSync(dst, { recursive: true, force: true });
+      const existed = !!(dstStat && !dstStat.isDirectory());
+      await pipeline(fs.createReadStream(src), fs.createWriteStream(dst));
+      if (!existed) {
+        try {
+          fs.chmodSync(dst, st.mode & 0o111 ? 0o775 : 0o664);
+        } catch {}
+      }
+    }
+  }
+  await walk(source, dest);
+}
+
+function createArchive({ dataDir, getSetting, sandbox = null }) {
   const tmpRoot = ensureDir(path.join(dataDir, 'tmp'));
+
+  // Slug dari path tujuan di bawah DATA_DIR/apps (untuk normalisasi owner
+  // lewat sandbox setelah ekstrak); null bila dest di luar sana.
+  function slugFromDest(dest) {
+    const rel = path.relative(path.join(dataDir, 'apps'), dest);
+    if (!rel || rel.startsWith(`..${path.sep}`) || rel === '..') return null;
+    return rel.split(path.sep)[0] || null;
+  }
   const cleanupInterval = setInterval(() => cleanupTmp(2 * 60 * 60 * 1000), 30 * 60 * 1000);
   cleanupInterval.unref?.();
 
@@ -648,6 +702,7 @@ function createArchive({ dataDir, getSetting }) {
         const trash = `${dest}.trash-${Date.now()}`;
         let moved = false;
         if (fs.existsSync(dest)) {
+          sandbox?.grantPanelAccess(path.dirname(dest));
           fs.renameSync(dest, trash);
           moved = true;
         }
@@ -661,10 +716,25 @@ function createArchive({ dataDir, getSetting }) {
           }
           throw err;
         }
-        if (moved) fs.rmSync(trash, { recursive: true, force: true });
+        if (moved) {
+          sandbox?.grantPanelAccess(trash, { recursive: true });
+          fs.rmSync(trash, { recursive: true, force: true });
+          if (fs.existsSync(trash)) sandbox?.removeTree(trash);
+        }
       } else {
         ensureDir(dest);
-        fs.cpSync(source, dest, { recursive: true, force: true });
+        sandbox?.grantPanelAccess(dest);
+        await copyTreeMerge(source, dest);
+      }
+      // Normalisasi kepemilikan pohon hasil ekstrak: bila user Unix aplikasi
+      // sudah ada, file/folder hasil salinan (buatan panel) diserahkan
+      // kepadanya dan ACL panel diperbaiki (mask rwx) untuk operasi
+      // file-manager berikutnya. App baru yang belum pernah start: no-op, provisioning
+      // saat start pertama yang akan men-chown.
+      const slug = slugFromDest(dest);
+      if (sandbox && slug) {
+        sandbox.chownToAppUser(slug, dest, { recursive: true });
+        sandbox.grantPanelAccess(dest, { recursive: true, force: true });
       }
       return { ...stats, overwritten, mode, kind, gzip, entries: meta.entries || 0 };
     } finally {

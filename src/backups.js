@@ -4,7 +4,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { ensureDir, randomId, slugify } = require('./util');
 
-function createBackups({ db, dataDir, manager, audit, getSetting }) {
+function createBackups({ db, dataDir, manager, audit, getSetting, sandbox = null }) {
   const appsDir = path.join(dataDir, 'apps');
   const backupsRoot = ensureDir(path.join(dataDir, 'backups'));
 
@@ -34,6 +34,11 @@ function createBackups({ db, dataDir, manager, audit, getSetting }) {
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const base = slugify(name || `backup-${stamp}`) || `backup-${stamp}`;
     const file = path.join(dirFor(slug), `${base}-${stamp}.tar.gz`);
+    // tar berjalan sebagai user panel; file aplikasi bisa mode 600 milik
+    // user np_<slug> (tak terbaca panel & ACL warisan termask). Perbaiki ACL
+    // panel pada seluruh pohon dulu (tanpa default ACL baru — backup hanya
+    // membaca pohon yang ada), supaya tar tidak gagal di tengah.
+    sandbox?.grantPanelAccess(path.join(appsDir, slug), { recursive: true, withDefaults: false, force: true });
     return new Promise((resolve, reject) => {
       manager.append(slug, `[daemon] Membuat backup ${path.basename(file)}…`, 'daemon');
       const child = spawn(
@@ -112,7 +117,13 @@ function createBackups({ db, dataDir, manager, audit, getSetting }) {
     if (wasRunning) await manager.stop(app.slug, { force: true });
     manager.append(app.slug, `[daemon] Memulihkan backup ${row.name}…`, 'daemon');
     const target = path.join(appsDir, app.slug);
-    fs.rmSync(target, { recursive: true, force: true });
+    // Pohon lama milik user np_<slug>: rmSync panel bisa gagal pada
+    // subfolder yang ACL-nya termask — perbaiki ACL dulu, fallback sudo.
+    sandbox?.grantPanelAccess(target, { recursive: true, withDefaults: false });
+    try {
+      fs.rmSync(target, { recursive: true, force: true });
+    } catch {}
+    if (fs.existsSync(target)) sandbox?.removeTree?.(target);
     ensureDir(target);
     await new Promise((resolve, reject) => {
       const child = spawn('tar', ['-xzf', row.file, '-C', appsDir], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -124,6 +135,12 @@ function createBackups({ db, dataDir, manager, audit, getSetting }) {
         resolve();
       });
     });
+    // Pohon hasil restore adalah pohon BARU buatan panel (ekstrak tar):
+    // serahkan ke user aplikasi dan pasang ACL panel rekursif sekarang,
+    // jangan menunggu provisioning start — cache ACL per-slug di proses
+    // panel bisa menunjuk pohon lama yang sudah diganti.
+    sandbox?.chownToAppUser?.(app.slug, target, { recursive: true });
+    sandbox?.grantPanelAccess?.(target, { recursive: true, force: true });
     manager.append(app.slug, '[daemon] Restore selesai.', 'daemon');
     if (restart) await manager.start(app.slug).catch(() => {});
     audit.log({ appId: app.id, userId: user?.id, action: 'backup.restore', detail: row.name });

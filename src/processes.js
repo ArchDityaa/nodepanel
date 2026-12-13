@@ -56,6 +56,7 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
         status: 'stopped',
         child: null,
         pid: null,
+        unit: null,
         startedAt: null,
         stopping: false,
         intentional: false,
@@ -274,6 +275,19 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
       return publicState(st);
     }
 
+    // Scope systemd basi dari sesi panel sebelumnya (panel restart/kill
+    // sebelum sempat menghentikan proses): prosesnya tidak terlacak di
+    // sini, tetapi unit-nya masih menempati nama scope yang sama sehingga
+    // spawn akan gagal "unit was already loaded" selamanya. Bersihkan dulu.
+    // Aman karena jalur ini hanya tercapai bila tidak ada child terlacak.
+    if (sandbox?.clearStaleScope) {
+      try {
+        if (await sandbox.clearStaleScope(slug)) {
+          append(slug, '[daemon] Scope systemd lama dari sesi panel sebelumnya dibersihkan.', 'daemon');
+        }
+      } catch {}
+    }
+
     const root = appRoot(app.slug);
     ensureDir(root);
     const env = {
@@ -291,8 +305,9 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
     };
 
     let child;
+    let wrapped = null;
     try {
-      const wrapped = sandbox
+      wrapped = sandbox
         ? sandbox.wrapShell({ app, command: `exec ${app.start_command}`, env, appRoot: root })
         : { file: '/bin/sh', args: ['-c', `exec ${app.start_command}`], note: null };
       append(slug, `[daemon] Sandbox: ${wrapped.note || 'nonaktif'}`, 'daemon');
@@ -312,6 +327,7 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
 
     st.child = child;
     st.pid = child.pid;
+    st.unit = wrapped.unit || null;
     st.status = 'running';
 
     child.stdout.on('data', (buf) => append(slug, buf.toString(), 'stdout'));
@@ -327,6 +343,7 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
       const wasIntentional = st.intentional || st.stopping;
       st.child = null;
       st.pid = null;
+      st.unit = null;
       st.exitCode = code;
       if (wasIntentional) {
         st.status = 'stopped';
@@ -397,6 +414,13 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
       st.restartTimer = null;
     }
     if (!st.child) {
+      // Tidak terlacak di sesi panel ini — bisa jadi proses yatim dari sesi
+      // panel sebelumnya yang masih memegang scope/port aplikasi. Bersihkan.
+      if (sandbox?.clearStaleScope) {
+        try {
+          await sandbox.clearStaleScope(slug);
+        } catch {}
+      }
       st.status = 'stopped';
       emitStatus(st);
       return publicState(st);
@@ -415,6 +439,13 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
       } catch {}
     }
     await waitExit(st, force ? 3000 : 8000);
+    // Sinyal ke process-group systemd-run TIDAK sampai ke proses aplikasi
+    // di dalam scope (sudo membuat session sendiri) — hentikan scope-nya
+    // langsung lewat systemd bila masih ada sisa di cgroup-nya.
+    if (st.unit && sandbox?.stopScope) {
+      await sandbox.stopScope(st.unit, { force }).catch(() => {});
+      await waitExit(st, 2000);
+    }
     if (st.child) {
       try {
         process.kill(-st.child.pid, 'SIGKILL');
@@ -423,6 +454,7 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
     }
     if (st.child) st.child = null;
     st.pid = null;
+    st.unit = null;
     st.status = 'stopped';
     st.stopping = false;
     emitStatus(st);
@@ -489,6 +521,7 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
         process.kill(-st.child.pid, 'SIGKILL');
       } catch {}
     }
+    if (st?.unit && sandbox?.stopScope) sandbox.stopScope(st.unit, { force: true }).catch(() => {});
     states.delete(slug);
     try {
       fs.rmSync(logFile(slug), { force: true });
@@ -506,15 +539,24 @@ function createProcessManager({ db, dataDir, runtimes, broadcast, audit, getSett
     }
   }
 
-  function shutdown() {
+  async function shutdown() {
+    // SIGTERM ke process-group systemd-run saja tidak mematikan proses
+    // aplikasi di dalam scope (session sudo terpisah) — panel yang exit
+    // cepat akan meninggalkan proses yatim. Di sini kita beri kesempatan
+    // singkat untuk mati baik-baik, lalu hentikan scope-nya secara paksa
+    // lewat systemd+sudokill cgroup, dan TUNGGU semuanya selesai sebelum
+    // pemanggil boleh exit.
+    const waits = [];
     for (const st of states.values()) {
       if (st.restartTimer) clearTimeout(st.restartTimer);
-      if (st.child) {
-        try {
-          process.kill(-st.child.pid, 'SIGTERM');
-        } catch {}
-      }
+      if (!st.child) continue;
+      try {
+        process.kill(-st.child.pid, 'SIGTERM');
+      } catch {}
+      waits.push(waitExit(st, 1200));
+      if (st.unit && sandbox?.stopScope) waits.push(sandbox.stopScope(st.unit, { force: true }).catch(() => false));
     }
+    await Promise.allSettled(waits);
   }
 
   return {

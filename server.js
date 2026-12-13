@@ -150,8 +150,8 @@ const apps = createApps({
   getSetting,
   sandbox,
 });
-const files = createFiles({ appsDir: path.join(DATA_DIR, 'apps') });
-const backups = createBackups({ db, dataDir: DATA_DIR, manager, audit, getSetting });
+const files = createFiles({ appsDir: path.join(DATA_DIR, 'apps'), sandbox });
+const backups = createBackups({ db, dataDir: DATA_DIR, manager, audit, getSetting, sandbox });
 const schedules = createSchedules({
   db,
   manager,
@@ -263,6 +263,7 @@ createRoutes({
   tunnel,
   runtimes,
   ptyManager,
+  sandbox,
   settingsHelpers,
   broadcast,
   dataDir: DATA_DIR,
@@ -566,10 +567,12 @@ const heartbeat = setInterval(() => {
 heartbeat.unref?.();
 
 let exiting = false;
-function gracefulExit(code = 0) {
+async function gracefulExit(code = 0) {
   if (exiting) return;
   exiting = true;
   console.log('\n[panel] Menghentikan panel…');
+  // Pengaman: paksa exit bila shutdown macet melebihi anggaran waktu.
+  const forceTimer = setTimeout(() => process.exit(code), 9000);
   try {
     clearInterval(heartbeat);
     clearInterval(accountTimer);
@@ -577,7 +580,13 @@ function gracefulExit(code = 0) {
     schedules.stop();
     tunnel.stop();
     ptyManager.shutdown();
-    manager.shutdown();
+    // TUNGGU proses aplikasi benar-benar berhenti (termasuk scope systemd
+    // mereka) — exit sebelum itu meninggalkan proses yatim. Dibatasi 5 dtk;
+    // forceTimer di atas menjadi pengaman terakhir.
+    await Promise.race([
+      manager.shutdown(),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]).catch(() => {});
     for (const client of [...wss.clients, ...ptyWss.clients]) {
       try {
         client.close(1001, 'Panel dimatikan');
@@ -587,7 +596,8 @@ function gracefulExit(code = 0) {
   } catch (err) {
     console.error(err);
   }
-  setTimeout(() => process.exit(code), 600);
+  clearTimeout(forceTimer);
+  process.exit(code);
 }
 setGracefulExit(gracefulExit);
 

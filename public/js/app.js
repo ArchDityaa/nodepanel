@@ -10,7 +10,7 @@ import {
   parseRoute,
   download,
 } from './api.js?v=2';
-import { icon, esc, initials, toast, modal, copyText, fmtUptime } from './ui.js';
+import { icon, esc, initials, toast, modal, copyText, fmtUptime, fmtBytes } from './ui.js';
 
 const APP_PAGES = new Set([
   'konsol',
@@ -96,7 +96,7 @@ function visibleNavGroups() {
 
 const PAGE_MODULES = {
   beranda: () => import('./pages/beranda.js?v=2'),
-  konsol: () => import('./pages/console.js?v=8'),
+  konsol: () => import('./pages/console.js?v=9'),
   terminal: () => import('./pages/terminal.js?v=2'),
   file: () => import('./pages/files.js?v=3'),
   database: () => import('./pages/database.js?v=2'),
@@ -174,8 +174,10 @@ function sidebarHtml() {
     </nav>
     <button class="ib side-toggle" type="button" id="sideToggle" aria-expanded="true" aria-controls="sideNav" aria-label="Ciutkan sidebar" title="Ciutkan sidebar">${icon('chevron')}</button>
     <div class="me">
-      <span class="av">${esc(initials(me.name))}</span>
-      <div><b>${esc(me.name)}</b><span>${me.role === 'admin' ? 'Administrator' : 'Operator'}</span></div>
+      <button type="button" class="me-profile" id="meBtn" aria-haspopup="dialog" title="Detail akun">
+        <span class="av">${esc(initials(me.name))}</span>
+        <span class="me-name"><b>${esc(me.name)}</b><span>${me.role === 'admin' ? 'Administrator' : 'Operator'}</span></span>
+      </button>
       <button class="ib" id="logoutBtn" aria-label="Keluar" title="Keluar">${icon('logout')}</button>
     </div>
   </aside>`;
@@ -285,6 +287,12 @@ function renderShell() {
       await api('/api/auth/logout', { method: 'POST', body: {} });
     } catch {}
     window.location.href = '/login';
+  });
+  document.getElementById('meBtn')?.addEventListener('click', () => {
+    // Di mobile blok akun ada di topbar/menu Lainnya — tutup menu dulu.
+    document.querySelector('.side')?.classList.remove('mnav-open');
+    document.getElementById('mNavMore')?.setAttribute('aria-expanded', 'false');
+    openAccountModal();
   });
   document.getElementById('srvSwitch').addEventListener('click', (e) => {
     e.stopPropagation();
@@ -798,6 +806,109 @@ function timeAgoShort(iso) {
   if (diff < 3600000) return `${Math.floor(diff / 60000)}m`;
   if (diff < 86400000) return `${Math.floor(diff / 3600000)}j`;
   return `${Math.floor(diff / 86400000)}h`;
+}
+
+function openAccountModal() {
+  const me = state.user || {};
+  const account = state.account || {};
+  const settings = state.settings || {};
+  const isAdmin = me.role === 'admin';
+  const roleLabel = isAdmin ? 'Administrator' : 'Operator';
+  const fmtDate = (v) => {
+    if (v === null || v === undefined || v === '') return '—';
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  };
+  const fmtDateTime = (v) => {
+    if (v === null || v === undefined || v === '') return '—';
+    const d = new Date(v);
+    return Number.isNaN(d.getTime())
+      ? '—'
+      : d.toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
+
+  const expiresAt = me.expires_at ? Number(me.expires_at) : 0;
+  const daysLeft = expiresAt ? Math.ceil((expiresAt - Date.now()) / 86400000) : null;
+  const expiringSoon = !isAdmin && daysLeft !== null && daysLeft <= 7 && daysLeft >= 0;
+  const graceDays = Number(settings.grace_period_days) || 7;
+  const statusLabel = me.suspended_at ? 'Ditangguhkan' : expiresAt && expiresAt < Date.now() ? 'Tidak aktif' : 'Aktif';
+
+  const owned = state.apps.filter((a) => a.owner_id === me.id);
+  const memberOf = state.apps.filter((a) => a.owner_id !== me.id);
+  const sumRes = (key) => owned.reduce((n, a) => n + (Number(a.resources?.[key] ?? a[key]) > 0 ? Number(a.resources?.[key] ?? a[key]) : 0), 0);
+  const unlRes = (key) => owned.filter((a) => !(Number(a.resources?.[key] ?? a[key]) > 0)).length;
+  const cpuPct = sumRes('cpu_limit');
+  const cpuLabel = `${cpuPct > 0 ? `${String(cpuPct / 100).replace('.', ',')} core` : '0 core'}${unlRes('cpu_limit') ? ` + ∞×${unlRes('cpu_limit')}` : ''}`;
+  const mibLabel = (key) => `${fmtBytes(sumRes(key) * 1048576)}${unlRes(key) ? ` + ∞×${unlRes(key)}` : ''}`;
+
+  const sec = (t) => `<p class="acct-sec">${t}</p>`;
+  const row = (label, value) => `<div class="kvline"><span>${label}</span><b>${value}</b></div>`;
+
+  const body = document.createElement('div');
+  body.innerHTML = `
+    <div class="acct-head">
+      <span class="av av-lg">${esc(initials(me.name || me.username || '?'))}</span>
+      <div class="acct-head-main">
+        <b>${esc(me.name || '—')}</b>
+        <span class="tiny muted">@${esc(me.username || '—')}</span>
+      </div>
+      <span class="tag ${isAdmin ? 'on' : ''}">${roleLabel}</span>
+    </div>
+    ${sec('Profil')}
+    ${row('Nama tampilan', esc(me.name || '—'))}
+    ${row('Nama pengguna', `<span class="mono">${esc(me.username || '—')}</span>`)}
+    ${row('Peran', `${roleLabel} · ${isAdmin ? 'akses penuh panel' : 'mengelola server miliknya sendiri'}`)}
+    ${row('Bergabung sejak', fmtDate(me.created_at))}
+    ${row('Status akun', statusLabel)}
+    ${sec('Masa aktif')}
+    ${
+      isAdmin
+        ? row('Berlaku sampai', 'Tanpa batas (administrator)')
+        : expiresAt
+          ? `${row('Berlaku sampai', `${fmtDate(expiresAt)} (${daysLeft > 0 ? `sisa ${daysLeft} hari` : daysLeft === 0 ? 'berakhir hari ini' : 'sudah habis'}${expiringSoon ? ' — segera perbarui' : ''})`)}
+             ${row('Masa tenggang', `${graceDays} hari setelah masa aktif habis`)}`
+          : row('Berlaku sampai', 'Tanpa batas')
+    }
+    ${sec('Keamanan')}
+    ${row('Autentikasi dua faktor (2FA)', me.totp_enabled ? 'Aktif' : 'Nonaktif')}
+    ${row('API key', `<span id="acctApiKeys">${account.via_api_key ? '—' : 'Memuat…'}</span>`)}
+    ${account.via_api_key ? row('Sesi', 'Lewat API key') : `${row('Sesi aktif', `${account.sessions_active ?? '—'} perangkat`)}${account.session_expires_at ? row('Sesi ini berakhir', fmtDateTime(account.session_expires_at)) : ''}`}
+    ${sec('Server & resource saya')}
+    ${row('Server milik saya', isAdmin ? `${owned.length} server` : `${owned.length} dari ${Number(settings.max_apps_per_user) || 5} server`)}
+    ${row('Server sebagai anggota', `${memberOf.length} server`)}
+    ${row('Total CPU teralokasi', cpuLabel)}
+    ${row('Total RAM teralokasi', mibLabel('mem_limit'))}
+    ${row('Total disk teralokasi', mibLabel('disk_limit'))}
+    <p class="tiny muted" style="margin:12px 0 0">Detail resource CPU/RAM/disk per server diatur administrator di halaman Startup server tersebut.</p>`;
+
+  modal({
+    title: 'Akun saya',
+    body,
+    footer: [
+      { label: 'Tutup' },
+      {
+        label: 'Pengaturan & keamanan',
+        cls: 'dk',
+        onClick: () => {
+          navigate('#/pengaturan');
+        },
+      },
+    ],
+  });
+
+  if (!account.via_api_key) {
+    api('/api/account/api-keys')
+      .then((data) => {
+        const keys = data.keys || [];
+        const last = keys.map((k) => k.last_used_at).filter(Boolean).sort().pop();
+        const el = body.querySelector('#acctApiKeys');
+        if (el) el.textContent = keys.length ? `${keys.length} key aktif${last ? ` · terakhir dipakai ${fmtDateTime(last)}` : ''}` : 'Belum ada API key';
+      })
+      .catch(() => {
+        const el = body.querySelector('#acctApiKeys');
+        if (el) el.textContent = '—';
+      });
+  }
 }
 
 async function openTunnelModal() {

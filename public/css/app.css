@@ -21,6 +21,10 @@
 *::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
 html{scrollbar-width:none}
 *{box-sizing:border-box}
+/* Matikan tap highlight biru bawaan browser mobile (dan callout tekan-lama
+   iOS pada elemen interaktif) — feedback tekan memakai :active panel sendiri. */
+*{-webkit-tap-highlight-color:transparent}
+button,a{-webkit-touch-callout:none}
 body{margin:0;font-family:Inter,system-ui,sans-serif;color:var(--c4);background:var(--c1)}
 /* Kunci scroll halaman saat sheet/modal pemilih server terbuka.
    `overflow:hidden` pada html menghentikan scroll dokumen; baris kedua
@@ -47,8 +51,17 @@ button{cursor:pointer}
 .nav a:hover{background:rgba(248,243,217,.12)}
 .nav a.on{background:var(--c1);color:var(--c4);font-weight:600}
 .me{margin-top:auto;display:flex;align-items:center;gap:10px;padding-top:14px;border-top:1px solid rgba(248,243,217,.28);font-size:13px}
-.me div{display:flex;flex-direction:column;flex:1}
-.me b{color:var(--c1);font-size:14px}
+.me-profile{display:flex;align-items:center;gap:10px;flex:1;min-width:0;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:6px;border-radius:10px}
+.me-profile:hover{background:rgba(248,243,217,.12)}
+.me-profile:focus-visible{outline:2px solid var(--c2);outline-offset:2px}
+.me-name{display:flex;flex-direction:column;flex:1;min-width:0}
+.me-name b{color:var(--c1);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.me-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.av-lg{width:52px;height:52px;font-size:18px;flex:none}
+.acct-head{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.acct-head-main{display:flex;flex-direction:column;flex:1;min-width:0}
+.acct-head-main b{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-sec{margin:16px 0 2px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mu)}
 .av{width:36px;height:36px;border-radius:50%;background:var(--c2);color:var(--c4);display:grid;place-items:center;font-weight:700;font-size:13px}
 .ib{width:44px;height:44px;border-radius:10px;border:1.5px solid var(--c3);background:transparent;display:grid;place-items:center}
 .ib:hover{background:var(--c2)}
@@ -76,6 +89,7 @@ h1{font-size:32px}
 .pw{display:flex;gap:10px;flex-wrap:wrap}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:10px;border:1.5px solid var(--c4);background:transparent;font-weight:600}
 .btn:hover{background:var(--c2)}
+.btn:active{transform:scale(.97)}
 .btn.dk{background:var(--c4);color:var(--c1)}
 .btn.dk:hover{background:#3d3a2b}
 .btn:disabled{opacity:.45;cursor:not-allowed}
@@ -557,8 +571,9 @@ textarea.in{min-height:120px;padding:10px 12px;resize:vertical;font-family:'JetB
     padding: 0;
     border: 0;
   }
-  .me > div { display: none; }
+  .me .me-name { display: none; }
   .me .av { width: 36px; height: 36px; flex: none; }
+  .me-profile { flex: none; padding: 4px; }
   .me .ib {
     width: 44px;
     height: 44px;
@@ -991,7 +1006,7 @@ body.log-full-open { overflow: hidden; }
   body.side-rail .srv { width: 44px; height: 44px; min-height: 44px; padding: 0; align-items: center; justify-content: center; align-self: center; }
   body.side-rail .srv span,
   body.side-rail .srv b,
-  body.side-rail .me > div { display: none; }
+  body.side-rail .me .me-name { display: none; }
   body.side-rail .srv::after {
     content: ""; width: 20px; height: 20px; flex: none;
     background: currentColor;
