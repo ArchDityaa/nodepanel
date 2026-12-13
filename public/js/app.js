@@ -462,113 +462,85 @@ function refreshChrome() {
   }
 }
 
-let srvOpen = false;
-
 function closePopups(except = null) {
   document.querySelectorAll('.pop').forEach((p) => {
     if (p !== except) p.remove();
   });
+  // Sheet pemilih server (.modal-back) ikut ditutup di jalur generik ini
+  // agar tidak ada overlay yatim; state aria tombol disamakan.
+  document.getElementById('srvSwitchPop')?.remove();
   // Samakan state tombol pemicu: popover tertutup = tidak ada yang "tertekan".
   document.getElementById('srvSwitch')?.setAttribute('aria-expanded', 'false');
-  srvOpen = false;
 }
 
 function openServerSwitch(anchor) {
-  // Toggle sejati: klik kedua pada tombol yang sama menutup popup.
-  // Penentu toggle-nya flag modul `srvOpen`, BUKAN keberadaan elemen
-  // #srvSwitchPop di DOM maupun aria-expanded: listener penutup luar
-  // (mousedown) membuang elemen dan/atau menyamakan aria SEBELUM click
-  // tiba pada press yang sama. Flag ini TIDAK boleh diubah listener
-  // penutup luar itu — bila diubah di sana, click pada press yang sama
-  // membaca flag "tertutup" dan membuka popup lagi (toggle tak pernah
-  // tercapai). Flag hanya berubah di jalur buka/tutup modul ini, dan
-  // penutup luar harus menyelaraskannya lewat closePopups() bila
-  // menutup karena klik di luar tombol. Urutan di jalur buka penting:
-  // closePopups() me-reset flag, jadi set flag SETELAH memanggilnya.
-  if (srvOpen) {
-    closePopups();
+  // ROMBAK TOTAL (ganti mekanisme popover fixed+reposition sebelumnya):
+  // pemilih server kini berupa sheet modal viewport (.modal-back z-120,
+  // pola yang sama dengan modal panel). Tidak ada penempatan berbasis
+  // koordinat tombol, tidak ada listener scroll/mousedown/touchend —
+  // scroll halaman tidak berpengaruh apa pun. Buka/tutup murni dari
+  // keberadaan elemen di DOM (toggle), seperti openNotifications.
+  const existing = document.getElementById('srvSwitchPop');
+  if (existing) {
+    existing.remove();
+    anchor.setAttribute('aria-expanded', 'false');
     return;
   }
   closePopups();
-  srvOpen = true;
   anchor.setAttribute('aria-expanded', 'true');
-  const rect = anchor.getBoundingClientRect();
-  const pop = document.createElement('div');
-  pop.className = 'pop left';
-  pop.id = 'srvSwitchPop';
-  pop.style.minWidth = `${Math.max(280, rect.width)}px`;
-  pop.innerHTML = `
-    <div class="pop-head"><span>Server</span><span>${state.apps.length}</span></div>
-    ${state.apps
-      .map(
-        (a) => `<button class="pop-item" data-slug="${esc(a.slug)}">
-          <span class="dot${a.running ? '' : ' off'}" style="margin:0 4px"></span>
-          <span class="grow"><b>${esc(a.name)}</b><small>${esc(a.template_short)} · port ${a.port} · ${a.status}</small></span>
-          ${a.slug === state.activeSlug ? icon('check') : ''}
-        </button>`
-      )
-      .join('')}
-    ${state.apps.length ? '<div class="pop-sep"></div>' : ''}
-    <button class="pop-item" data-action="create">${icon('plus')}<span class="grow"><b>Buat server baru</b><small>Pilih template Node.js</small></span></button>
-    <button class="pop-item" data-action="all">${icon('servers')}<span class="grow"><b>Semua server</b><small>Lihat dan kelola semua</small></span></button>`;
-  anchor.parentElement.style.position = 'relative';
-  pop.style.position = 'fixed';
-  pop.style.left = `${rect.left}px`;
-  pop.style.top = `${rect.bottom + 8}px`;
-  pop.style.right = 'auto';
-  document.body.appendChild(pop);
-  pop.addEventListener('click', async (e) => {
+  const back = document.createElement('div');
+  back.className = 'modal-back srv-back';
+  back.id = 'srvSwitchPop';
+  back.setAttribute('role', 'dialog');
+  back.setAttribute('aria-modal', 'true');
+  back.setAttribute('aria-label', 'Ganti server aktif');
+  back.innerHTML = `
+    <div class="modal srv-sheet" role="document">
+      <div class="modal-h"><h2>Server</h2><span class="muted">${state.apps.length}</span></div>
+      <div class="pop-list">
+        ${state.apps
+          .map(
+            (a) => `<button class="pop-item" data-slug="${esc(a.slug)}">
+              <span class="dot${a.running ? '' : ' off'}" style="margin:0 4px"></span>
+              <span class="grow"><b>${esc(a.name)}</b><small>${esc(a.template_short)} · port ${a.port} · ${esc(a.status)}</small></span>
+              ${a.slug === state.activeSlug ? icon('check') : ''}
+            </button>`
+          )
+          .join('')}
+        ${state.apps.length ? '<div class="pop-sep"></div>' : ''}
+        <button class="pop-item" data-action="create">${icon('plus')}<span class="grow"><b>Buat server baru</b><small>Pilih template Node.js</small></span></button>
+        <button class="pop-item" data-action="all">${icon('servers')}<span class="grow"><b>Semua server</b><small>Lihat dan kelola semua</small></span></button>
+      </div>
+    </div>`;
+  document.body.appendChild(back);
+  back.addEventListener('click', async (e) => {
+    if (e.target === back) {
+      back.remove();
+      anchor.setAttribute('aria-expanded', 'false');
+      return;
+    }
     const item = e.target.closest('[data-slug],[data-action]');
     if (!item) return;
+    back.remove();
+    anchor.setAttribute('aria-expanded', 'false');
     if (item.dataset.slug) {
       setActive(item.dataset.slug);
-      closePopups();
       await route();
       navigate('#/konsol');
     } else if (item.dataset.action === 'create') {
-      closePopups();
       const { openCreateServer } = await import('./create.js');
       openCreateServer();
     } else if (item.dataset.action === 'all') {
-      closePopups();
       navigate('#/server');
     }
   });
-  // Popup berposisi fixed terhadap koordinat saat dibuka. Tanpa
-  // reposition, popup terlepas dari tombol begitu halaman di-scroll
-  // (pill mobile sticky ikut bergerak; sidebar desktop ikut scroll).
-  // Ikuti tombolnya; bersihkan semua listener saat popup ditutup.
-  const place = () => {
-    if (!pop.isConnected) { cleanup(); return; }
-    const r = anchor.getBoundingClientRect();
-    pop.style.left = `${r.left}px`;
-    pop.style.top = `${r.bottom + 8}px`;
-  };
-  const cleanup = () => {
-    document.removeEventListener('mousedown', off);
-    document.removeEventListener('touchend', off);
-    document.removeEventListener('keydown', onKey);
-    window.removeEventListener('scroll', place, true);
-    window.removeEventListener('resize', place);
-  };
-  const off = (ev) => {
-    if (!pop.isConnected) { cleanup(); return; }
-    if (!pop.contains(ev.target) && ev.target !== anchor) {
-      pop.remove();
+  back.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      back.remove();
       anchor.setAttribute('aria-expanded', 'false');
-      cleanup();
     }
-  };
-  const onKey = (ev) => {
-    if (ev.key === 'Escape') off(ev);
-  };
-  setTimeout(() => {
-    document.addEventListener('mousedown', off);
-    document.addEventListener('touchend', off);
-    document.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', place, true);
-    window.addEventListener('resize', place);
-  }, 30);
+  });
+  back.querySelector('.pop-item')?.focus();
 }
 
 function setupSearch() {
