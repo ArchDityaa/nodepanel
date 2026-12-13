@@ -4,6 +4,12 @@ const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 const { ensureDir } = require('./util');
 
+function cloudflaredAsset(arch = process.arch) {
+  if (arch === 'x64') return 'cloudflared-linux-amd64';
+  if (arch === 'arm64') return 'cloudflared-linux-arm64';
+  throw new Error(`Arsitektur ${arch} tidak didukung untuk unduhan cloudflared.`);
+}
+
 function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting }) {
   const binDir = ensureDir(path.join(dataDir, 'bin'));
   const binFile = path.join(binDir, 'cloudflared');
@@ -81,7 +87,7 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
     const sys = systemBinary();
     if (sys) return sys;
     update({ status: 'downloading', error: '' });
-    const url = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64';
+    const url = `https://github.com/cloudflare/cloudflared/releases/latest/download/${cloudflaredAsset()}`;
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Unduhan cloudflared gagal (${res.status})`);
     const tmp = `${binFile}.part`;
@@ -242,7 +248,7 @@ function createTunnel({ dataDir, port, broadcast, audit, getSetting, setSetting 
     if (enabled) start().catch(() => {});
   }
 
-  return { start, stop, restart, getUrl, autoStart, publicState, ensureBinary };
+  return { start, stop, restart, getUrl, autoStart, publicState, ensureBinary, cloudflaredAsset };
 }
 
-module.exports = { createTunnel };
+module.exports = { createTunnel, cloudflaredAsset };
