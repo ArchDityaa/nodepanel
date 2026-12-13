@@ -98,7 +98,7 @@ const PAGE_MODULES = {
   beranda: () => import('./pages/beranda.js?v=2'),
   konsol: () => import('./pages/console.js?v=9'),
   terminal: () => import('./pages/terminal.js?v=2'),
-  file: () => import('./pages/files.js?v=3'),
+  file: () => import('./pages/files.js?v=4'),
   database: () => import('./pages/database.js?v=2'),
   jadwal: () => import('./pages/schedules.js?v=2'),
   pengguna: () => import('./pages/users.js'),

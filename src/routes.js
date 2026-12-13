@@ -1028,6 +1028,45 @@ function createRoutes(ctx) {
     })
   );
 
+  // Hapus banyak file/folder sekaligus (mode pilih di file manager).
+  // Hasil per item dikembalikan agar UI bisa mempertahankan yang gagal.
+  app.post(
+    '/api/apps/:slug/files/bulk-delete',
+    wrap(async (req, res) => {
+      const appData = apps.requireApp(req.params.slug, req.user, 'files.write');
+      const raw = (req.body || {}).paths;
+      if (!Array.isArray(raw) || !raw.length) {
+        return res.status(400).json({ error: 'paths wajib berupa array tidak kosong.' });
+      }
+      if (raw.length > 200) {
+        return res.status(400).json({ error: 'Maksimal 200 item per sekali hapus.' });
+      }
+      const seen = new Set();
+      const deleted = [];
+      const failed = [];
+      for (const item of raw) {
+        const rel = String(item || '');
+        if (seen.has(rel)) continue;
+        seen.add(rel);
+        try {
+          files.remove(req.params.slug, rel);
+          deleted.push(rel);
+        } catch (err) {
+          failed.push({ path: rel, error: err.message });
+        }
+      }
+      if (deleted.length) {
+        audit.log({
+          appId: appData.id,
+          userId: req.user.id,
+          action: 'file.bulk_delete',
+          detail: `${deleted.length} item: ${deleted.join(', ').slice(0, 300)}`,
+        });
+      }
+      res.json({ deleted, failed });
+    })
+  );
+
   app.get(
     '/api/apps/:slug/files/download',
     wrap(async (req, res) => {

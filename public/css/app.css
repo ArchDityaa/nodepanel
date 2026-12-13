@@ -202,6 +202,13 @@ textarea.in{min-height:120px;padding:10px 12px;resize:vertical;font-family:'JetB
 .tbl td .ib{display:inline-grid;vertical-align:middle}
 .tbl td .ib+.ib,.tbl td .btn+.ib,.tbl td .ib+.btn,.tbl td .btn+.btn{margin-left:6px}
 .tbl .namecell{display:flex;align-items:center;gap:10px;font-weight:500;min-width:0}
+.selcol{width:52px;text-align:center}
+.selcheck{display:grid;place-items:center;width:44px;height:44px;margin:0 auto;cursor:pointer}
+.selcheck input{width:22px;height:22px;accent-color:var(--c4);cursor:pointer}
+.tbl tr.row-selected td{background:rgba(187,178,138,.35)}
+.selecting .row-actions{display:none}
+.selbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--c2);border:1px solid var(--c3);border-radius:12px;padding:8px 10px;margin-bottom:12px}
+.selbar b{flex:1;min-width:90px}
 .tbl .namecell span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tag{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;border:1px solid var(--c3);font-size:12px;font-weight:600;background:var(--c1);white-space:nowrap}
 .tag.on{background:var(--c4);color:var(--c1);border-color:var(--c4)}

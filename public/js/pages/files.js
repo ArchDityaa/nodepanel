@@ -22,6 +22,9 @@ export async function mount(root) {
   let pendingFile = state.pendingFile || '';
   state.pendingDir = '';
   state.pendingFile = '';
+  // Mode pilih (multi-select): ketukan baris memilih, bukan membuka.
+  let selecting = false;
+  const selected = new Set();
 
   async function load() {
     let data;
@@ -30,9 +33,39 @@ export async function mount(root) {
     } catch (err) {
       toast(err.message, 'err');
       dir = '';
+      selecting = false;
+      selected.clear();
       data = await api(`/api/apps/${encodeURIComponent(app.slug)}/files?path=`);
     }
     render(data);
+  }
+
+  function syncSelectionUI(data) {
+    const allPaths = (data?.entries || []).map((f) => joinPath(data.path, f.name));
+    const allSel = allPaths.length > 0 && allPaths.every((p) => selected.has(p));
+    root.querySelectorAll('[data-select]').forEach((cb) => {
+      cb.checked = selected.has(cb.dataset.select);
+    });
+    root.querySelectorAll('tr[data-path]').forEach((tr) => {
+      tr.classList.toggle('row-selected', selected.has(tr.dataset.path));
+    });
+    const countEl = root.querySelector('#selCount');
+    if (countEl) countEl.textContent = `${selected.size} terpilih`;
+    const delBtn = root.querySelector('#selDelete');
+    if (delBtn) {
+      delBtn.disabled = !selected.size;
+      delBtn.innerHTML = `${icon('trash')} Hapus${selected.size ? ` (${selected.size})` : ''}`;
+    }
+    const allBox = root.querySelector('#selAllBox');
+    if (allBox) {
+      allBox.checked = allSel;
+      allBox.indeterminate = !allSel && selected.size > 0;
+    }
+  }
+
+  function toggleSelect(path) {
+    if (selected.has(path)) selected.delete(path);
+    else selected.add(path);
   }
 
   function breadcrumb(path) {
@@ -50,18 +83,20 @@ export async function mount(root) {
 
   function rows(data) {
     if (!data.entries.length) {
-      return `<tr><td colspan="4"><div class="empty" style="padding:32px">${icon('folder', 'width:24px;height:24px')}<p>Folder ini kosong.</p></div></td></tr>`;
+      return `<tr><td colspan="${selecting ? 5 : 4}"><div class="empty" style="padding:32px">${icon('folder', 'width:24px;height:24px')}<p>Folder ini kosong.</p></div></td></tr>`;
     }
     return data.entries
       .map((f) => {
         const path = joinPath(data.path, f.name);
         const isDir = f.type === 'dir';
         const isArchive = !isDir && ARCHIVE_RE.test(f.name);
-        return `<tr>
+        const checked = selected.has(path);
+        return `<tr data-path="${esc(path)}" class="${checked ? 'row-selected' : ''}">
+          ${selecting ? `<td class="selcol"><label class="selcheck"><input type="checkbox" data-select="${esc(path)}" aria-label="Pilih ${esc(f.name)}"${checked ? ' checked' : ''}></label></td>` : ''}
           <td><div class="namecell">${icon(isDir ? 'folder' : isArchive ? 'archive' : 'file')}<button data-open="${esc(path)}" data-type="${f.type}" style="background:none;border:0;padding:0;text-align:left;font-weight:500;color:inherit">${esc(f.name)}</button></div></td>
           <td class="muted nowrap" data-label="Ukuran">${isDir ? '—' : fmtBytes(f.size)}</td>
           <td class="muted nowrap" data-label="Diubah">${fmtDate(f.mtime)}</td>
-          <td class="right-align nowrap">
+          <td class="right-align nowrap row-actions">
             ${isDir ? `<button class="ib" style="width:34px;height:34px" data-open="${esc(path)}" data-type="dir" title="Buka" aria-label="Buka">${icon('folder')}</button>` : `<button class="ib" style="width:34px;height:34px" data-edit="${esc(path)}" title="Edit" aria-label="Edit">${icon('edit')}</button>`}
             ${isArchive ? `<button class="ib" style="width:34px;height:34px" data-extract="${esc(path)}" data-name="${esc(f.name)}" title="Ekstrak" aria-label="Ekstrak">${icon('archive')}</button>` : ''}
             ${!isDir ? `<button class="ib" style="width:34px;height:34px" data-download="${esc(path)}" title="Unduh" aria-label="Unduh">${icon('download')}</button>` : ''}
@@ -81,17 +116,28 @@ export async function mount(root) {
         pill: appPill(app),
         actions: `<button class="btn" id="btnUpload">${icon('upload')} Upload</button><button class="btn" id="btnImportZip">${icon('archive')} Import ZIP</button><button class="btn" id="btnNewFile">${icon('plus')} File baru</button><button class="btn dk" id="btnNewFolder">${icon('folder')} Folder baru</button>`,
       })}
-      <section class="card" id="fileCard">
+      <section class="card${selecting ? ' selecting' : ''}" id="fileCard">
         <div class="row between wrap" style="margin-bottom:12px">
           ${breadcrumb(data.path)}
           <div class="row">
             <span class="tiny muted">${data.entries.length} item · ${fmtBytes(data.entries.reduce((n, e) => n + (e.type === 'file' ? e.size : 0), 0))}</span>
+            ${!selecting && data.entries.length ? `<button class="btn sm" id="btnSelectMode">${icon('check')} Pilih</button>` : ''}
             <button class="ib" id="btnRefresh" style="width:36px;height:36px" title="Muat ulang" aria-label="Muat ulang">${icon('refresh')}</button>
           </div>
         </div>
+        ${
+          selecting
+            ? `<div class="selbar" role="toolbar" aria-label="Mode pilih file">
+                <button class="ib" id="selCancel" title="Batalkan pilihan" aria-label="Batalkan pilihan">${icon('x')}</button>
+                <b id="selCount">${selected.size} terpilih</b>
+                <button class="btn sm" id="selAll">Pilih semua</button>
+                <button class="btn sm danger" id="selDelete"${selected.size ? '' : ' disabled'}>${icon('trash')} Hapus${selected.size ? ` (${selected.size})` : ''}</button>
+              </div>`
+            : ''
+        }
         <div class="table-wrap">
           <table class="tbl">
-            <thead><tr><th>Nama</th><th>Ukuran</th><th>Diubah</th><th></th></tr></thead>
+            <thead><tr>${selecting ? `<th class="selcol"><label class="selcheck"><input type="checkbox" id="selAllBox" aria-label="Pilih semua"></label></th>` : ''}<th>Nama</th><th>Ukuran</th><th>Diubah</th><th></th></tr></thead>
             <tbody>${rows(data)}</tbody>
           </table>
         </div>
@@ -108,11 +154,18 @@ export async function mount(root) {
     root.querySelectorAll('[data-crumb]').forEach((b) => {
       b.addEventListener('click', () => {
         dir = b.dataset.crumb;
+        selecting = false;
+        selected.clear();
         load();
       });
     });
     root.querySelectorAll('[data-open]').forEach((b) => {
       b.addEventListener('click', () => {
+        if (selecting) {
+          toggleSelect(b.dataset.open);
+          syncSelectionUI(data);
+          return;
+        }
         if (b.dataset.type === 'dir') {
           dir = b.dataset.open;
           load();
@@ -165,6 +218,76 @@ export async function mount(root) {
           toast(err.message, 'err');
         }
       });
+    });
+    // --- Mode pilih (multi-select) ---
+    root.querySelector('#btnSelectMode')?.addEventListener('click', () => {
+      selecting = true;
+      selected.clear();
+      render(data);
+    });
+    root.querySelector('#selCancel')?.addEventListener('click', () => {
+      selecting = false;
+      selected.clear();
+      render(data);
+    });
+    root.querySelector('#selAll')?.addEventListener('click', () => {
+      data.entries.forEach((f) => selected.add(joinPath(data.path, f.name)));
+      syncSelectionUI(data);
+    });
+    root.querySelector('#selAllBox')?.addEventListener('change', (e) => {
+      data.entries.forEach((f) => {
+        const p = joinPath(data.path, f.name);
+        if (e.currentTarget.checked) selected.add(p);
+        else selected.delete(p);
+      });
+      syncSelectionUI(data);
+    });
+    root.querySelectorAll('[data-select]').forEach((cb) =>
+      cb.addEventListener('change', () => {
+        if (cb.checked) selected.add(cb.dataset.select);
+        else selected.delete(cb.dataset.select);
+        syncSelectionUI(data);
+      })
+    );
+    root.querySelectorAll('tr[data-path]').forEach((tr) =>
+      tr.addEventListener('click', (e) => {
+        if (!selecting) return;
+        if (e.target.closest('input') || e.target.closest('[data-open]') || e.target.closest('.row-actions')) return;
+        toggleSelect(tr.dataset.path);
+        syncSelectionUI(data);
+      })
+    );
+    root.querySelector('#selDelete')?.addEventListener('click', async () => {
+      const paths = [...selected];
+      if (!paths.length) return;
+      const byPath = new Map(data.entries.map((f) => [joinPath(data.path, f.name), f]));
+      const dirCount = paths.filter((p) => byPath.get(p)?.type === 'dir').length;
+      const names = paths.map((p) => byPath.get(p)?.name || p.split('/').pop());
+      const preview = names.slice(0, 8).join(', ') + (names.length > 8 ? `, dan ${names.length - 8} item lainnya` : '');
+      const ok = await confirmDialog(
+        `Hapus ${paths.length} item${dirCount ? ` (${dirCount} folder beserta isinya)` : ''}: ${preview}. Tindakan ini tidak dapat dibatalkan.`,
+        { title: 'Hapus banyak item', danger: true, okLabel: 'Hapus' }
+      );
+      if (!ok) return;
+      let res;
+      try {
+        res = await api(`/api/apps/${app.slug}/files/bulk-delete`, { method: 'POST', body: { paths } });
+      } catch (err) {
+        toast(err.message, 'err');
+        return;
+      }
+      const failed = res.failed || [];
+      if (failed.length) {
+        selecting = true;
+        selected.clear();
+        failed.forEach((f) => selected.add(f.path));
+        toast(`${res.deleted.length} item dihapus, ${failed.length} gagal: ${failed[0].path} — ${failed[0].error}`, 'err');
+      } else {
+        selecting = false;
+        selected.clear();
+        toast(`${res.deleted.length} item dihapus`, 'ok');
+      }
+      load();
     });
     root.querySelector('#btnRefresh')?.addEventListener('click', load);
     root.querySelector('#btnNewFile')?.addEventListener('click', async () => {
