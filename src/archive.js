@@ -562,7 +562,7 @@ function createArchive({ dataDir, getSetting, sandbox = null }) {
     validateEntries(entries);
     if (encrypted) throw httpError(400, 'Arsip terenkripsi; hapus kata sandi lalu unggah ulang.');
 
-    const maxEntries = Math.max(1, Number(getSetting('max_zip_entries', 5000)) || 5000);
+    const maxEntries = Math.max(1, Number(getSetting('max_zip_entries', 10000)) || 10000);
     if (entries.length > maxEntries) {
       throw httpError(413, `Arsip berisi ${entries.length} entri; batas ${maxEntries}.`);
     }

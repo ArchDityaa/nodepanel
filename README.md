@@ -321,7 +321,7 @@ PANEL_PORT=8080 DATA_DIR="$HOME/nodepanel-data" ./start.sh
 | `max_backups` | `5` | Jumlah maksimal backup tidak terkunci per aplikasi sebelum dirotasi |
 | `max_upload_mb` | `100` | Batas unggahan file di File Manager (MiB) |
 | `max_zip_mb` | `512` | Batas unggahan arsip pada wizard import ZIP/TAR.GZ (MiB) |
-| `max_zip_entries` | `5000` | Jumlah maksimum entri file dalam arsip impor |
+| `max_zip_entries` | `10000` | Jumlah maksimum entri file dalam arsip impor |
 | `max_extract_mb` | `2048` | Batas total ukuran hasil ekstraksi arsip (MiB) |
 | `default_node` | `'20'` | Versi mayor Node.js default saat membuat server baru |
 | `panel_port` | `7000` | Port panel yang tercatat pada konfigurasi |
@@ -640,7 +640,7 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 2. **Inspeksi Sebelum Ekstraksi:** Arsip `.zip`, `.tar`, `.tgz`, atau `.tar.gz` diunggah sementara via `busboy` dengan batas ukuran `max_zip_mb` (default `512 MiB`), kemudian didaftar menggunakan `unzip`, `7z`, atau `tar`.
 3. **Penolakan Entri Berbahaya:**
    - Menolak null-byte, path absolut (`/` atau `C:\`), komponen `..`, **symlink**, **hardlink**, dan arsip terenkripsi kata sandi.
-   - Membatasi jumlah entri (`max_zip_entries`, default `5000`) dan total ukuran tidak terkompresi (`max_extract_mb`, default `2048 MiB`).
+   - Membatasi jumlah entri (`max_zip_entries`, default `10000`) dan total ukuran tidak terkompresi (`max_extract_mb`, default `2048 MiB`).
    - **Deteksi Zip Bomb:** Menolak arsip dengan ukuran ekstrak `> 64 MiB` apabila rasio kompresi melebihi `150×`.
 4. **Staging & Verifikasi `lstat`:** File diekstrak ke direktori staging terisolasi terlebih dahulu, lalu diverifikasi dengan `lstat` sebelum dipindahkan ke folder aplikasi tujuan; mendukung backup pra-ekstraksi otomatis pada mode `replace`.
 

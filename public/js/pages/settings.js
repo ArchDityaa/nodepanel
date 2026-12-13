@@ -82,7 +82,7 @@ export async function mount(root) {
           </div>
           <div class="grid3" style="gap:12px">
             <label class="fld"><span class="fl">Maks arsip import (MiB)</span><input class="in mono" id="sZipMb" type="number" min="1" max="8192" value="${Number(settings.max_zip_mb) || 512}"></label>
-            <label class="fld"><span class="fl">Maks entri arsip</span><input class="in mono" id="sZipEntries" type="number" min="1" max="200000" value="${Number(settings.max_zip_entries) || 5000}"></label>
+            <label class="fld"><span class="fl">Maks entri arsip</span><input class="in mono" id="sZipEntries" type="number" min="1" max="200000" value="${Number(settings.max_zip_entries) || 10000}"></label>
             <label class="fld"><span class="fl">Maks hasil ekstrak (MiB)</span><input class="in mono" id="sExtractMb" type="number" min="1" max="65536" value="${Number(settings.max_extract_mb) || 2048}"></label>
           </div>
           <div class="grid3" style="gap:12px">
@@ -354,7 +354,7 @@ export async function mount(root) {
       backup_retention: Number(root.querySelector('#sRetention').value) || 30,
       max_upload_mb: Number(root.querySelector('#sUpload').value) || 100,
       max_zip_mb: Number(root.querySelector('#sZipMb').value) || 512,
-      max_zip_entries: Number(root.querySelector('#sZipEntries').value) || 5000,
+      max_zip_entries: Number(root.querySelector('#sZipEntries').value) || 10000,
       max_extract_mb: Number(root.querySelector('#sExtractMb').value) || 2048,
       max_apps_per_user: Number(root.querySelector('#sMaxApps')?.value) || 5,
       grace_period_days: Number(root.querySelector('#sGrace')?.value) || 7,
