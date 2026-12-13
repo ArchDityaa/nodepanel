@@ -21,9 +21,9 @@
 </p>
 
 <p>
-  <a href="https://github.com/syaaikoo/nodepanel/blob/main/LICENSE"><img alt="License MIT" src="https://img.shields.io/github/license/syaaikoo/nodepanel?style=flat-square&color=504B38"></a>
-  <a href="https://github.com/syaaikoo/nodepanel/commits/main"><img alt="Last Commit" src="https://img.shields.io/github/last-commit/syaaikoo/nodepanel?style=flat-square&color=5F5A45"></a>
-  <a href="https://github.com/syaaikoo/nodepanel/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/syaaikoo/nodepanel?style=flat-square&color=B9B28A"></a>
+  <a href="https://github.com/ArchDityaa/nodepanel/blob/main/LICENSE"><img alt="License MIT" src="https://img.shields.io/github/license/ArchDityaa/nodepanel?style=flat-square&color=504B38"></a>
+  <a href="https://github.com/ArchDityaa/nodepanel/commits/main"><img alt="Last Commit" src="https://img.shields.io/github/last-commit/ArchDityaa/nodepanel?style=flat-square&color=5F5A45"></a>
+  <a href="https://github.com/ArchDityaa/nodepanel/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/ArchDityaa/nodepanel?style=flat-square&color=B9B28A"></a>
 </p>
 
 <p>
@@ -149,11 +149,16 @@ Antarmuka SPA dibangun menggunakan vanilla JavaScript & CSS yang mengikuti mocku
 - **Autentikasi & Kriptografi (`src/auth.js`, `src/util.js`):** Kata sandi di-hash menggunakan **`crypto.scryptSync`** (salt acak 16-byte, turunan kunci 64-byte) dan diverifikasi dengan **`crypto.timingSafeEqual`**.
 - **Sesi, CSRF & RBAC:** Cookie `np_session` (`HttpOnly`, `SameSite=Lax`, `Secure` otomatis di balik HTTPS/`X-Forwarded-Proto`, masa berlaku 7 hari), validasi `x-csrf-token` pada seluruh mutasi API, pembatasan role (`admin` vs `operator`), dan rate limiter login (**10 percobaan / 10 menit / IP**).
 - **Audit Trail (`src/audit.js`):** Mencatat login, perubahan aplikasi, eksekusi backup, jadwal, koneksi tunnel, hingga tindakan administratif ke database dengan siaran langsung ke UI.
+- **2FA TOTP (`src/totp.js`):** Aktifkan dari **Pengaturan → Autentikasi dua faktor** (QR Google Authenticator/Authy atau kunci manual, tanpa layanan eksternal). Login meminta kode 6 digit setelah kata sandi; endpoint `/api/account/2fa*`.
+- **API Key Personal:** **Pengaturan → API key** — buat key skrip/monitoring (`Authorization: Bearer …` pada `/api/*`, bebas CSRF, tercatat `last_used_at`, hanya hash SHA-256 yang disimpan, secret hanya tampil sekali). Key tidak bisa membuat key lain atau mengubah 2FA.
+- **Anggota Server (Subuser) per Aplikasi:** Pemilik mengundang operator lain dari halaman **Anggota Server** dengan izin granul (`console`, `power`, `terminal`, `files.read`, `files.write`, `database`, `schedules`, `backups`, `startup`, `users`) atau preset Pemantau/Operator Bot/Teknisi — ditegakkan di server (403 tanpa izin, 404 bukan anggota).
+- **Masa Aktif Akun:** Akun `operator` memiliki masa aktif (`expires_at`, masa tenggang, masa aktif awal) serta batas `max_apps_per_user` aplikasi per akun (Pengaturan panel).
+- **Isolasi & Penegakan Resource (`src/sandbox.js`):** Proses aplikasi dapat ditegakkan lewat **cgroup v2** (`CPUQuota = cpu_limit × 100%`, `MemoryMax`, swap mati) dan dijalankan sebagai **user Unix terpisah `np_<slug>`**, diatur dari Pengaturan panel (lihat [`docs/OPERASIONAL-P0.md`](docs/OPERASIONAL-P0.md)).
 
 ### 6. Tampilan Desktop
 - **Layout profesional ≥861px (`public/css/app.css` blok desktop):** Lebar konten terkurung **1440px** (`--content-max`) dan terpusat, topbar lengket blur, kartu berelevasi shadow token, header tabel lengket di dalam card, tipografi fluid `clamp()`, scrollbar tipis, outline fokus halus, dan dukungan `prefers-reduced-motion`. Tampilan mobile (≤860px) tidak berubah.
-- **Sidebar dapat diciutkan:** Tombol chevron di sidebar mengaktifkan mode ikon rail 72px (`localStorage np:side`, tooltip per item) untuk memberi ruang konsol/tabel.
-- **Pintasan keyboard:** `Ctrl/⌘+K` memfokuskan pencarian global; judul tab browser berubah per halaman (`<Halaman> · <Panel>`). Konsol log 360px dengan kolom info lengket, terminal mengisi sisa viewport.
+- **Sidebar dapat diciutkan:** Tombol chevron di sidebar mengaktifkan mode ikon rail 72px (`localStorage np:side`, tooltip per item) untuk memberi ruang konsol/tabel. Item aktif selalu dijangkarkan terlihat setiap pindah halaman.
+- **Pintasan keyboard:** `Ctrl/⌘+K` memfokuskan pencarian global; judul tab browser berubah per halaman (`<Halaman> · <Panel>`). Konsol log 360px dengan kolom kanan lengket sebagai satu kesatuan, terminal mengisi sisa viewport.
 
 <p align="center"><img src="docs/assets/divider.svg" alt="" width="100%"></p>
 
@@ -261,7 +266,7 @@ sequenceDiagram
 ### Instalasi Satu Perintah
 
 ```bash
-git clone https://github.com/syaaikoo/nodepanel.git
+git clone https://github.com/ArchDityaa/nodepanel.git
 cd nodepanel
 ./start.sh
 ```
@@ -317,6 +322,12 @@ PANEL_PORT=8080 DATA_DIR="$HOME/nodepanel-data" ./start.sh
 | `max_extract_mb` | `2048` | Batas total ukuran hasil ekstraksi arsip (MiB) |
 | `default_node` | `'20'` | Versi mayor Node.js default saat membuat server baru |
 | `panel_port` | `7000` | Port panel yang tercatat pada konfigurasi |
+| `max_apps_per_user` | `5` | Kuota aplikasi per akun operator |
+| `grace_period_days` | `7` | Masa tenggang setelah masa aktif berakhir |
+| `default_expiry_days` | `30` | Masa aktif awal akun operator baru (hari) |
+| `max_log_mb` | `10` | Batas ukuran log tersimpan per aplikasi (MiB) |
+| `cgroup_enforcement` | `true` | Tegakkan CPU/RAM lewat cgroup v2 (lihat `docs/OPERASIONAL-P0.md`) |
+| `app_unix_isolation` | `true` | Jalankan aplikasi sebagai user Unix `np_<slug>` terpisah |
 
 </details>
 
@@ -338,6 +349,8 @@ PANEL_PORT=8080 DATA_DIR="$HOME/nodepanel-data" ./start.sh
 ## Panduan Operasional dan Produksi
 
 Bagian ini ditujukan bagi Anda yang ingin menjalankan NodePanel secara persisten di VPS, homelab, atau server lokal di balik domain sendiri.
+
+> **Panduan operasional lengkap** (systemd user + linger, tunnel tetap `token`/`named`/`tailscale`, backup terjadwal + restore, monitoring, penegakan cgroup & isolasi OS, anggota server, 2FA/API key) ada di **[`docs/OPERASIONAL-P0.md`](docs/OPERASIONAL-P0.md)**. Bagian di bawah ini adalah ringkasan cepatnya.
 
 ### 1. Menjalankan sebagai Service (`systemd`)
 
@@ -461,24 +474,26 @@ server {
 Buka setiap bagian di bawah ini untuk melihat detail arsitektural langsung dari implementasi kode aktual.
 
 <details>
-<summary><strong>1. Katalog 14 Halaman SPA &amp; Navigasi</strong></summary>
+<summary><strong>1. Katalog 16 Halaman SPA &amp; Navigasi</strong></summary>
 
 | Grup | Halaman | Route Hash | Fungsi Utama |
 | :--- | :--- | :--- | :--- |
-| **Server** | **Konsol** | `#/konsol` | Log real-time, input `stdin`, kontrol start/stop/restart/kill, grafik CPU/RAM/disk/net, ringkasan |
+| **Panel** | **Beranda** | `#/beranda` | Ringkasan panel/akun: total & berjalan, masa aktif, disk, kartu server dengan aksi cepat |
+| **Panel** | **Semua Server** | `#/server` | Ikhtisar seluruh aplikasi, status live, port, node, serta pembuatan & import aplikasi |
+| **Server** | **Konsol** | `#/konsol` | Log real-time, input `stdin`, kontrol start/stop/restart/kill, grafik CPU/RAM/disk/net, ringkasan file/backup/jadwal |
 | **Server** | **Terminal** | `#/terminal` | Shell interaktif PTY + xterm: scope aplikasi/host, resize, copy/paste, reconnect, dan layar penuh |
 | **Server** | **File** | `#/file` | File manager ber-sandbox, editor kode/teks, multi-upload, pencarian, ekstrak & import arsip |
 | **Server** | **Database** | `#/database` | Pemindai file SQLite aplikasi, penampil skema tabel, dan konsol query SQL |
 | **Server** | **Jadwal** | `#/jadwal` | CRUD cron job (`node-cron`), 6 jenis aksi, toggle aktif/nonaktif, dan eksekusi manual |
-| **Server** | **Pengguna** | `#/pengguna` | Kelola akun panel (`admin` / `operator`), ubah peran, reset kata sandi |
 | **Server** | **Backup** | `#/backup` | Buat arsip `tar.gz`, kunci anti-hapus, unduh, pulihkan (*restore*), dan hapus |
+| **Server** | **Anggota Server** | `#/anggota` | Undang operator lain per server dengan izin granul / preset (subuser) |
 | **Server** | **Jaringan** | `#/jaringan` | Port lokal, URL publik `/s/<slug>/`, dan kontrol Cloudflare Quick Tunnel |
-| **Server** | **Startup** | `#/startup` | Pilih versi Node (`18`/`20`/`22`/`24`), file utama, command startup, env vars, auto-start/restart |
-| **Server** | **Pengaturan** | `#/pengaturan` | Nama panel, timezone, batas unggah (`max_upload_mb`), retensi backup, dan Node default |
-| **Administrasi** | **Semua Server** | `#/server` | Ikhtisar seluruh aplikasi, status live, port, node, serta pembuatan & import aplikasi |
-| **Administrasi** | **Node** | `#/node` | Informasi node lokal (`sg-01`) serta pengelolaan instalasi runtime Node.js |
-| **Administrasi** | **Template (Egg)** | `#/template` | Katalog template aplikasi siap pakai dan instalasi cepat |
-| **Administrasi** | **Admin** | `#/admin` | Audit log global, info OS/CPU/memori host, akun pengguna, dan restart proses panel |
+| **Server** | **Startup** | `#/startup` | Pilih versi Node (`18`/`20`/`22`/`24`), file utama, command startup, env vars, limit CPU/RAM/disk/backup, auto-start/restart |
+| **Panel** | **Pengguna** | `#/pengguna` | Kelola akun panel (`admin` / `operator`), peran, masa aktif, reset kata sandi |
+| **Panel** | **Node** | `#/node` | Informasi node lokal (`sg-01`) serta pengelolaan instalasi runtime Node.js |
+| **Panel** | **Template (Egg)** | `#/template` | Katalog template aplikasi siap pakai dan instalasi cepat |
+| **Panel** | **Admin** | `#/admin` | Dasbor admin (ringkasan bisnis, masa aktif ≤7 hari, kuota terjual, kapasitas node), audit log, info host, restart panel |
+| **Panel** | **Pengaturan** | `#/pengaturan` | Nama panel, timezone, batas unggah/backup/log, masa aktif, isolasi & cgroup, 2FA, API key |
 
 </details>
 
@@ -493,6 +508,9 @@ Seluruh endpoint mutasi (`POST`, `PUT`, `PATCH`, `DELETE`) mewajibkan header **`
 | **Kesehatan & Auth** | `POST` | `/api/auth/login`, `/api/auth/logout` | Masuk (rate limit 10/10m) & keluar sesi |
 | **Kesehatan & Auth** | `GET` | `/api/me` | Profil pengguna aktif, sesi, & token CSRF |
 | **Kesehatan & Auth** | `POST` | `/api/account/password` | Ganti kata sandi akun sendiri |
+| **2FA & API Key** | `GET` / `POST` | `/api/account/2fa`, `/api/account/2fa/setup`, `/confirm`, `/disable` | Status & siklus hidup TOTP (login meminta kode bila aktif) |
+| **2FA & API Key** | `GET` / `POST` / `DELETE` | `/api/account/api-keys`, `/api/account/api-keys/:id` | Daftar/buat/cabut API key personal (secret sekali tampil, hash SHA-256) |
+| **Anggota Server** | `GET` / `POST` / `PATCH` / `DELETE` | `/api/apps/:slug/members`, `/members/candidates` | Kelola subuser & izin granul per server |
 | **Aplikasi & Proses** | `GET` / `POST` | `/api/apps` | Daftar aplikasi / buat aplikasi dari template |
 | **Aplikasi & Proses** | `GET` / `PATCH` / `DELETE` | `/api/apps/:slug` | Detail / ubah konfigurasi startup & env / hapus |
 | **Aplikasi & Proses** | `POST` | `/api/apps/:slug/start` · `stop` · `restart` · `kill` | Kontrol siklus hidup proses |
@@ -581,11 +599,13 @@ Database menggunakan modul native **`node:sqlite`** (`DatabaseSync`) dengan `PRA
 
 | Tabel | Kolom Kunci &amp; Relasi | Kegunaan |
 | :--- | :--- | :--- |
-| `users` | `id`, `username` (UNIQUE), `name`, `password` (scrypt), `role`, `created_at` | Akun administrator & operator |
+| `users` | `id`, `username` (UNIQUE), `name`, `password` (scrypt), `role`, `expires_at`, `suspended_at`, `totp_secret`, `totp_enabled`, `created_at` | Akun administrator & operator (masa aktif + 2FA) |
 | `sessions` | `id`, `user_id`, `csrf`, `created_at`, `expires_at` | Sesi cookie aktif & token CSRF (TTL 7 hari) |
 | `settings` | `key` (PK), `value` (JSON) | Pengaturan panel & status onboarding |
 | `nodes` | `id`, `name`, `location`, `address`, `created_at` | Metadata node lokal (default `sg-01`) |
-| `apps` | `id`, `slug` (UNIQUE), `template`, `node_version`, `port`, `start_command`, `env`, `auto_start`, `auto_restart`, `public` | Definisi setiap server aplikasi |
+| `apps` | `id`, `slug` (UNIQUE), `template`, `node_version`, `port`, `start_command`, `env`, `auto_start`, `auto_restart`, `public`, `owner_id`, `cpu_limit`, `mem_limit`, `disk_limit`, `backup_limit` | Definisi setiap server aplikasi (+ pemilik & kuota) |
+| `app_members` | `app_id` → `apps(id)`, `user_id` → `users(id)`, `permissions` (JSON), PK gabungan | Subuser per server dengan izin granul |
+| `api_keys` | `id`, `user_id` → `users(id)`, `name`, `prefix`, `key_hash` (SHA-256), `last_used_at`, `created_at` | API key personal untuk skrip/monitoring |
 | `backups` | `id`, `app_id` → `apps(id) ON DELETE CASCADE`, `file`, `size`, `locked` | Metadata arsip backup `tar.gz` |
 | `schedules` | `id`, `app_id` → `apps(id) ON DELETE CASCADE`, `kind`, `cron`, `payload`, `enabled`, `last_run`, `last_status` | Tugas terjadwal `node-cron` |
 | `audit` | `id`, `app_id`, `user_id`, `action`, `detail`, `created_at` | Riwayat aktivitas (indeks `idx_audit_created`) |
@@ -629,10 +649,11 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 ├── start.sh                       # Launcher satu perintah (cek Node ≥20, install, font, start)
 ├── package.json                   # Dependensi minimal (express, ws, http-proxy, node-cron, busboy, xterm, node-pty opsional)
 ├── src/
-│   ├── db.js                      # Inisialisasi SQLite (node:sqlite), skema 8 tabel, seed default
-│   ├── auth.js                    # Login, cookie sesi, CSRF, rate limit, RBAC
+│   ├── db.js                      # Inisialisasi SQLite (node:sqlite), skema 10 tabel, seed & migrasi default
+│   ├── auth.js                    # Login, cookie sesi, CSRF, rate limit, RBAC, 2FA & API key
 │   ├── audit.js                   # Pencatatan aktivitas & broadcast real-time
 │   ├── apps.js                    # CRUD aplikasi, alokasi port, npm/pnpm/yarn install
+│   ├── totp.js                    # TOTP RFC 6238 (2FA) tanpa layanan eksternal (+ QR)
 │   ├── processes.js               # Spawn/stop/restart/kill, ring buffer log, stdin, backoff
 │   ├── pty.js                     # Manajer terminal PTY (node-pty + fallback python, limit & idle)
 │   ├── pty-helper.py              # Bridge PTY fallback berbasis modul pty Python 3
@@ -644,7 +665,8 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 │   ├── schedules.js               # Penjadwalan cron (node-cron)
 │   ├── templates.js               # Katalog 5 template (Egg)
 │   ├── proxy.js                   # Reverse proxy /s/<slug>/ (HTTP + WebSocket + rewrite)
-│   ├── tunnel.js                  # Supervisi binary cloudflared Quick Tunnel
+│   ├── sandbox.js                 # Penegakan cgroup v2 (CPU/RAM) & isolasi user Unix per aplikasi
+│   ├── tunnel.js                  # Supervisi binary cloudflared (quick/token/named/tailscale)
 │   ├── routes.js                  # Seluruh endpoint REST /api/*
 │   └── util.js                    # Helper kripto (scrypt), safeJoin, slugify, env parser
 ├── public/
@@ -660,12 +682,16 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 │       ├── ui.js                  # Ikon SVG, formatter, modal, toast
 │       ├── create.js              # Wizard pembuatan server baru
 │       ├── import.js              # Wizard import arsip ZIP/TAR.GZ
-│       └── pages/*.js             # 14 modul halaman + helper common.js
+│       └── pages/*.js             # 16 modul halaman + helper common.js
 ├── scripts/
-│   └── extract-mockup-fonts.js    # Ekstraktor font dari file HTML mockup
+│   ├── extract-mockup-fonts.js    # Ekstraktor font dari file HTML mockup
+│   ├── ui-audit.sh                # Audit token CSS desktop (hex, sticky, max-width, motion)
+│   └── ui-tokens.py               # Migrasi hex -> var() token (sekali pakai, historis)
+├── deploy/                        # Unit systemd user & skrip operasional P0 (lihat docs/OPERASIONAL-P0.md)
 ├── docs/
 │   ├── assets/                    # Banner & divider SVG bertema krem-olive
-│   └── screenshots/               # 9 tangkapan layar antarmuka untuk dokumentasi
+│   ├── screenshots/               # 9 tangkapan layar antarmuka untuk dokumentasi
+│   └── ui-baseline/               # Arsip screenshot audit visual UI desktop (baseline/repro/final)
 └── data/                          # Dibuat otomatis saat runtime (tidak di-commit)
 ```
 
@@ -695,15 +721,17 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 ## Roadmap & Kontribusi
 
 ### Roadmap
-- [ ] **Prioritas Dekat:** Dukungan konfigurasi *Named Cloudflare Tunnel* langsung dari halaman Jaringan
+- [x] **Selesai:** Named Tunnel & mode tunnel tetap (`token`/`named`/`tailscale`) — lihat [`docs/OPERASIONAL-P0.md`](docs/OPERASIONAL-P0.md)
+- [ ] **Prioritas Dekat:** Konfigurasi *Named Cloudflare Tunnel* langsung dari halaman Jaringan (UI)
 - [ ] **Prioritas Dekat:** Dukungan unduhan runtime **Linux ARM64** (Raspberry Pi / VPS ARM)
-- [x] **Selesai:** Terminal shell interaktif penuh berbasis **PTY** (`node-pty` / xterm) dengan scope aplikasi &amp; host
-- [ ] **Menengah:** 2FA (**TOTP**) untuk akun administrator & internasionalisasi (**ID / EN**)
+- [x] **Selesai:** Terminal shell interaktif penuh berbasis **PTY** (`node-pty` / xterm) dengan scope aplikasi & host
+- [x] **Selesai:** 2FA (**TOTP**) untuk akun administrator & API key personal
+- [ ] **Menengah:** Internasionalisasi (**ID / EN**)
 - [ ] **Jangka Panjang:** Sinkronisasi backup terjadwal ke object storage (*S3-compatible*) & agen multi-node jarak jauh
 
 ### Panduan Kontribusi
 
-Kontribusi sangat terbuka! Silakan buka *Issue* untuk laporan bug/usul fitur, atau kirim *Pull Request* ke [`syaaikoo/nodepanel`](https://github.com/syaaikoo/nodepanel).
+Kontribusi sangat terbuka! Silakan buka *Issue* untuk laporan bug/usul fitur, atau kirim *Pull Request* ke [`ArchDityaa/nodepanel`](https://github.com/ArchDityaa/nodepanel).
 
 - **Konvensi Backend:** Gunakan JavaScript **CommonJS** (`'use strict';`), modul standar Node.js jika memungkinkan, dan hindari dependensi berat yang tidak perlu.
 - **Konvensi Frontend:** Pertahankan pendekatan **Vanilla JS ES Modules** tanpa langkah build, serta jaga konsistensi token visual mockup pada [`public/css/app.css`](public/css/app.css) (`#F8F3D9`, `#EBE5C2`, `#B9B28A`, `#504B38`, `#5F5A45`).
