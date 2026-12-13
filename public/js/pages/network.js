@@ -30,6 +30,20 @@ export async function mount(root) {
     if (url) window.open(url, '_blank', 'noopener');
   }
 
+  function modeTitle(mode) {
+    return mode === 'token' ? 'Named Tunnel (token)'
+      : mode === 'named' ? 'Named Tunnel (config lokal)'
+      : mode === 'tailscale' ? 'Tailscale Funnel'
+      : 'Cloudflare Quick Tunnel';
+  }
+
+  function modeNote() {
+    if (tunnel.mode === 'token') return 'Mode token aktif dari env server. Token hanya ditampilkan ter-mask; ubah hanya di file env lalu restart service panel.';
+    if (tunnel.mode === 'named') return 'Mode config lokal aktif dari env server (~/.cloudflared/config.yml). Ubah hanya lewat env/config server lalu restart service panel.';
+    if (tunnel.mode === 'tailscale') return 'Tailscale Funnel aktif dari env server (TUNNEL_MODE=tailscale). URL tetap selama tailnet sama; berhenti dari panel menjalankan funnel reset.';
+    return 'Quick Tunnel memakai subdomain acak <b>trycloudflare.com</b> yang berubah setiap restart. Tidak memerlukan akun Cloudflare, tetapi bukan untuk produksi jangka panjang.';
+  }
+
   function render() {
     const base = tunnel.url || '';
     root.innerHTML = `
@@ -42,7 +56,7 @@ export async function mount(root) {
 
       <section class="grid2">
         <div class="card">
-          <div class="ch"><h2>Cloudflare Quick Tunnel</h2>${tunnel.status === 'running' ? '<span class="tag on">Online</span>' : `<span class="tag ${tunnel.status === 'error' ? 'warn' : 'off'}">${esc(tunnel.status)}</span>`}</div>
+          <div class="ch"><h2>${esc(modeTitle(tunnel.mode))}</h2>${tunnel.status === 'running' ? '<span class="tag on">Online</span>' : `<span class="tag ${tunnel.status === 'error' ? 'warn' : 'off'}">${esc(tunnel.status)}</span>`}</div>
           ${
             tunnel.url
               ? `<label class="fld"><span class="fl">Alamat publik</span><div class="tunnel-url" id="tunnelUrl">${esc(tunnel.url)}</div></label>
@@ -53,7 +67,7 @@ export async function mount(root) {
               : `<div class="banner" style="margin-bottom:14px"><div class="grow">${tunnel.error ? esc(tunnel.error) : 'Tunnel belum aktif. Aktifkan agar panel dan server dapat diakses dari internet.'}</div></div>`
           }
           <label class="sw" style="margin:4px 0 14px;cursor:pointer"><span>Aktifkan otomatis saat panel mulai</span><button class="tg ${tunnel.auto ? 'on' : ''}" id="toggleAuto" role="switch" aria-checked="${tunnel.auto ? 'true' : 'false'}"><i></i></button></label>
-          <p class="tiny muted" style="margin:0">Quick Tunnel memakai subdomain acak <b>trycloudflare.com</b> yang berubah setiap restart. Tidak memerlukan akun Cloudflare, tetapi bukan untuk produksi jangka panjang.</p>
+          <p class="tiny muted" style="margin:0">${modeNote()}</p>
         </div>
         <div class="card">
           <div class="ch"><h2>Lalu lintas host</h2>${icon('arrows')}</div>
@@ -64,6 +78,15 @@ export async function mount(root) {
           <div class="kvline"><span>Total keluar</span><b>${fmtBytes(host.txTotal || 0)}</b></div>
           <div class="kvline"><span>Server publik</span><b>${ports.filter((p) => p.public).length} / ${ports.length}</b></div>
         </div>
+      </section>
+
+      <section class="card">
+        <div class="ch"><h2>Status tunnel</h2>${icon('shield')}</div>
+        <div class="kvline"><span>Mode aktif</span><b>${esc(tunnel.modeLabel || modeTitle(tunnel.mode))}</b></div>
+        <div class="kvline"><span>Sumber mode</span><b>${tunnel.envLocked ? 'Env server (systemd)' : 'Default panel (tanpa env)'}</b></div>
+        <div class="kvline"><span>URL publik (env)</span><b class="mono">${esc(tunnel.publicUrl || '—')}</b></div>
+        <div class="kvline"><span>Token tunnel</span><b>${tunnel.tokenSet ? esc(tunnel.tokenTail) : 'Tidak terisi'}</b></div>
+        <p class="tiny muted" style="margin:12px 0 0">Mode & token dikelola lewat file env server <span class="mono">~/.config/nodepanel/env</span> (<span class="mono">TUNNEL_MODE</span>, <span class="mono">TUNNEL_TOKEN</span>, <span class="mono">PUBLIC_URL</span>), bukan dari panel. Ubah di sana lalu restart service panel. Token tidak pernah ditampilkan utuh.</p>
       </section>
 
       <section class="card">

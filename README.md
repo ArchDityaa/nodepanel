@@ -723,7 +723,7 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 
 ### Roadmap
 - [x] **Selesai:** Named Tunnel & mode tunnel tetap (`token`/`named`/`tailscale`) — lihat [`docs/OPERASIONAL-P0.md`](docs/OPERASIONAL-P0.md)
-- [ ] **Prioritas Dekat:** Konfigurasi *Named Cloudflare Tunnel* langsung dari halaman Jaringan (UI)
+- [x] **Selesai:** Status mode tunnel (termasuk Named Tunnel `token`) ditampilkan di halaman Jaringan; mode & token tetap hanya di env systemd (UI read-only demi keamanan)
 - [ ] **Prioritas Dekat:** Dukungan unduhan runtime **Linux ARM64** (Raspberry Pi / VPS ARM)
 - [x] **Selesai:** Terminal shell interaktif penuh berbasis **PTY** (`node-pty` / xterm) dengan scope aplikasi & host
 - [x] **Selesai:** 2FA (**TOTP**) untuk akun administrator & API key personal
