@@ -1,0 +1,1064 @@
+{
+ "beranda": {
+  "title": "Beranda \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Import ZIP",
+    "disp": "block",
+    "w": 140,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Buat server",
+    "disp": "block",
+    "w": 149,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "Lihat semua server",
+    "disp": "block",
+    "w": 146,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 3,
+    "tag": "BUTTON",
+    "label": "Buka Konsol",
+    "disp": "block",
+    "w": 192,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 4,
+    "tag": "BUTTON",
+    "label": "Stop",
+    "disp": "block",
+    "w": 132,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 5,
+    "tag": "BUTTON",
+    "label": "Restart",
+    "disp": "block",
+    "w": 167,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 6,
+    "tag": "BUTTON",
+    "label": "Terminal",
+    "disp": "block",
+    "w": 156,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 7,
+    "tag": "BUTTON",
+    "label": "Kelola",
+    "disp": "block",
+    "w": 65,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   }
+  ],
+  "hOverflow": false
+ },
+ "server": {
+  "title": "Semua Server \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Muat ulang",
+    "disp": "block",
+    "w": 146,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Import ZIP",
+    "disp": "block",
+    "w": 140,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "Buat server",
+    "disp": "block",
+    "w": 149,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   }
+  ],
+  "hOverflow": false
+ },
+ "konsol": {
+  "title": "Konsol \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Terminal",
+    "disp": "block",
+    "w": 127,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Start",
+    "disp": "block",
+    "w": 76,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "Restart",
+    "disp": "block",
+    "w": 94,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 3,
+    "tag": "BUTTON",
+    "label": "Stop",
+    "disp": "block",
+    "w": 74,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 4,
+    "tag": "BUTTON",
+    "label": "Kill",
+    "disp": "block",
+    "w": 62,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 9,
+    "tag": "BUTTON",
+    "label": "Jeda",
+    "disp": "block",
+    "w": 75,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 4
+   },
+   {
+    "i": 10,
+    "tag": "BUTTON",
+    "label": "Bungkus",
+    "disp": "block",
+    "w": 99,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 4
+   },
+   {
+    "i": 11,
+    "tag": "BUTTON",
+    "label": "Salin",
+    "disp": "block",
+    "w": 75,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 4
+   },
+   {
+    "i": 12,
+    "tag": "BUTTON",
+    "label": "A\u2212",
+    "disp": "block",
+    "w": 42,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 13,
+    "tag": "BUTTON",
+    "label": "A+",
+    "disp": "block",
+    "w": 42,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 14,
+    "tag": "BUTTON",
+    "label": "Fokus QR",
+    "disp": "block",
+    "w": 103,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 4
+   },
+   {
+    "i": 15,
+    "tag": "BUTTON",
+    "label": "",
+    "disp": "block",
+    "w": 44,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 16,
+    "tag": "BUTTON",
+    "label": "File baru",
+    "disp": "block",
+    "w": 80,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 17,
+    "tag": "BUTTON",
+    "label": "Upload",
+    "disp": "block",
+    "w": 71,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 18,
+    "tag": "BUTTON",
+    "label": "Salin alamat",
+    "disp": "block",
+    "w": 102,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 19,
+    "tag": "BUTTON",
+    "label": "Backup baru",
+    "disp": "block",
+    "w": 105,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 20,
+    "tag": "BUTTON",
+    "label": "Restore",
+    "disp": "block",
+    "w": 74,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 21,
+    "tag": "BUTTON",
+    "label": "Kelola",
+    "disp": "block",
+    "w": 65,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   }
+  ],
+  "hOverflow": false
+ },
+ "terminal": {
+  "title": "Terminal \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Hubungkan ulang",
+    "disp": "block",
+    "w": 196,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Bersihkan",
+    "disp": "block",
+    "w": 103,
+    "h": 34,
+    "gapMin": 0,
+    "centerDelta": 5
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "Salin",
+    "disp": "block",
+    "w": 73,
+    "h": 34,
+    "gapMin": 0,
+    "centerDelta": 5
+   },
+   {
+    "i": 3,
+    "tag": "BUTTON",
+    "label": "Tempel",
+    "disp": "block",
+    "w": 88,
+    "h": 34,
+    "gapMin": 0,
+    "centerDelta": 5
+   },
+   {
+    "i": 4,
+    "tag": "BUTTON",
+    "label": "Layar penuh",
+    "disp": "block",
+    "w": 118,
+    "h": 34,
+    "gapMin": 0,
+    "centerDelta": 5
+   }
+  ],
+  "hOverflow": false
+ },
+ "file": {
+  "title": "File \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Upload",
+    "disp": "block",
+    "w": 115,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Import ZIP",
+    "disp": "block",
+    "w": 140,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "File baru",
+    "disp": "block",
+    "w": 127,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 3,
+    "tag": "BUTTON",
+    "label": "Folder baru",
+    "disp": "block",
+    "w": 148,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   }
+  ],
+  "hOverflow": false
+ },
+ "database": {
+  "title": "Database \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Muat ulang",
+    "disp": "block",
+    "w": 146,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Buat database",
+    "disp": "block",
+    "w": 171,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "Jalankan query",
+    "disp": "block",
+    "w": 179,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 3,
+    "tag": "BUTTON",
+    "label": "Cek tabel",
+    "disp": "block",
+    "w": 133,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   }
+  ],
+  "hOverflow": false
+ },
+ "jadwal": {
+  "title": "Jadwal \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Muat ulang",
+    "disp": "block",
+    "w": 146,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Jadwal baru",
+    "disp": "block",
+    "w": 155,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "Buat jadwal",
+    "disp": "block",
+    "w": 149,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   }
+  ],
+  "hOverflow": false
+ },
+ "backup": {
+  "title": "Backup \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Muat ulang",
+    "disp": "block",
+    "w": 146,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Backup baru",
+    "disp": "block",
+    "w": 157,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "Restore",
+    "disp": "inline-block",
+    "w": 95,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 4
+   }
+  ],
+  "hOverflow": false
+ },
+ "anggota": {
+  "title": "Anggota Server \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Muat ulang",
+    "disp": "block",
+    "w": 146,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Tambah anggota",
+    "disp": "inline-block",
+    "w": 190,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   }
+  ],
+  "hOverflow": false
+ },
+ "jaringan": {
+  "title": "Jaringan \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Muat ulang",
+    "disp": "block",
+    "w": 146,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Hentikan tunnel",
+    "disp": "block",
+    "w": 182,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "Restart tunnel",
+    "disp": "block",
+    "w": 168,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 3,
+    "tag": "BUTTON",
+    "label": "Salin",
+    "disp": "block",
+    "w": 78,
+    "h": 36,
+    "gapMin": 0,
+    "centerDelta": 4
+   },
+   {
+    "i": 4,
+    "tag": "BUTTON",
+    "label": "Buka panel",
+    "disp": "block",
+    "w": 117,
+    "h": 36,
+    "gapMin": 0,
+    "centerDelta": 4
+   }
+  ],
+  "hOverflow": false
+ },
+ "startup": {
+  "title": "Startup \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Restart",
+    "disp": "block",
+    "w": 116,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Simpan perubahan",
+    "disp": "block",
+    "w": 206,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "Pasang dependency",
+    "disp": "block",
+    "w": 218,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 3,
+    "tag": "BUTTON",
+    "label": "Buka konsol",
+    "disp": "block",
+    "w": 154,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 4,
+    "tag": "BUTTON",
+    "label": "Hapus server",
+    "disp": "block",
+    "w": 164,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   }
+  ],
+  "hOverflow": false
+ },
+ "pengaturan": {
+  "title": "Pengaturan \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Muat ulang",
+    "disp": "block",
+    "w": 146,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Simpan preferensi",
+    "disp": "block",
+    "w": 201,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "Ganti kata sandi",
+    "disp": "inline-block",
+    "w": 184,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 3,
+    "tag": "BUTTON",
+    "label": "Aktifkan 2FA",
+    "disp": "inline-block",
+    "w": 159,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 4,
+    "tag": "BUTTON",
+    "label": "Buat API key",
+    "disp": "block",
+    "w": 157,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 5,
+    "tag": "BUTTON",
+    "label": "Bersihkan",
+    "disp": "block",
+    "w": 137,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 6,
+    "tag": "BUTTON",
+    "label": "Restart panel",
+    "disp": "block",
+    "w": 163,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   }
+  ],
+  "hOverflow": false
+ },
+ "pengguna": {
+  "title": "Pengguna \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Muat ulang",
+    "disp": "block",
+    "w": 146,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Tambah pengguna",
+    "disp": "block",
+    "w": 204,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   }
+  ],
+  "hOverflow": false
+ },
+ "node": {
+  "title": "Node \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Muat ulang",
+    "disp": "block",
+    "w": 146,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Edit node",
+    "disp": "block",
+    "w": 133,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "Terpasang",
+    "disp": "inline-block",
+    "w": 93,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 3,
+    "tag": "BUTTON",
+    "label": "Terpasang",
+    "disp": "inline-block",
+    "w": 93,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 4,
+    "tag": "BUTTON",
+    "label": "Terpasang",
+    "disp": "inline-block",
+    "w": 93,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   },
+   {
+    "i": 5,
+    "tag": "BUTTON",
+    "label": "Terpasang",
+    "disp": "inline-block",
+    "w": 93,
+    "h": 44,
+    "gapMin": null,
+    "centerDelta": 0
+   }
+  ],
+  "hOverflow": false
+ },
+ "template": {
+  "title": "Template (Egg) \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Muat ulang",
+    "disp": "block",
+    "w": 146,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Buat dari template",
+    "disp": "block",
+    "w": 201,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "Buat server",
+    "disp": "block",
+    "w": 120,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 4
+   },
+   {
+    "i": 3,
+    "tag": "BUTTON",
+    "label": "Lihat detail",
+    "disp": "block",
+    "w": 116,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 4
+   },
+   {
+    "i": 4,
+    "tag": "BUTTON",
+    "label": "Buat server",
+    "disp": "block",
+    "w": 120,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 4
+   },
+   {
+    "i": 5,
+    "tag": "BUTTON",
+    "label": "Lihat detail",
+    "disp": "block",
+    "w": 116,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 4
+   },
+   {
+    "i": 6,
+    "tag": "BUTTON",
+    "label": "Buat server",
+    "disp": "block",
+    "w": 120,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 4
+   },
+   {
+    "i": 7,
+    "tag": "BUTTON",
+    "label": "Lihat detail",
+    "disp": "block",
+    "w": 116,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 4
+   },
+   {
+    "i": 8,
+    "tag": "BUTTON",
+    "label": "Buat server",
+    "disp": "block",
+    "w": 120,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 4
+   },
+   {
+    "i": 9,
+    "tag": "BUTTON",
+    "label": "Lihat detail",
+    "disp": "block",
+    "w": 116,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 4
+   }
+  ],
+  "hOverflow": false
+ },
+ "admin": {
+  "title": "Admin \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "BUTTON",
+    "label": "Muat ulang",
+    "disp": "block",
+    "w": 146,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "BUTTON",
+    "label": "Bersihkan log",
+    "disp": "block",
+    "w": 165,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 2,
+    "tag": "BUTTON",
+    "label": "Pengguna",
+    "disp": "block",
+    "w": 255,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 3,
+    "tag": "BUTTON",
+    "label": "Pengaturan",
+    "disp": "block",
+    "w": 255,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 4,
+    "tag": "BUTTON",
+    "label": "Node",
+    "disp": "block",
+    "w": 255,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 5,
+    "tag": "BUTTON",
+    "label": "Template",
+    "disp": "block",
+    "w": 255,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 6,
+    "tag": "BUTTON",
+    "label": "Semua server",
+    "disp": "block",
+    "w": 255,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 7,
+    "tag": "BUTTON",
+    "label": "Jaringan",
+    "disp": "block",
+    "w": 255,
+    "h": 44,
+    "gapMin": 0,
+    "centerDelta": 3
+   }
+  ],
+  "hOverflow": false
+ },
+ "developer": {
+  "title": "Developer \u00b7 NodePanel",
+  "btns": [
+   {
+    "i": 0,
+    "tag": "A",
+    "label": "Profil GitHub",
+    "disp": "inline",
+    "w": 158,
+    "h": 22,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 1,
+    "tag": "A",
+    "label": "Repo NodePanel",
+    "disp": "inline",
+    "w": 188,
+    "h": 22,
+    "gapMin": 0,
+    "centerDelta": 3
+   },
+   {
+    "i": 2,
+    "tag": "A",
+    "label": "Profil GitHub",
+    "disp": "inline",
+    "w": 158,
+    "h": 22,
+    "gapMin": 0,
+    "centerDelta": 3
+   }
+  ],
+  "hOverflow": false
+ }
+}
