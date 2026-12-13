@@ -8,7 +8,16 @@ const { ensureDir } = require('./util');
 const SUPPORTED = ['18', '20', '22', '24'];
 const DIST = 'https://nodejs.org/dist';
 
-function createRuntimes(dataDir, log = () => {}) {
+// Sufiks distribusi resmi nodejs.org per arsitektur proses.
+// process.arch: 'x64' | 'arm64' | 'arm' | … — hanya x64/arm64 didukung.
+function distArch(arch = process.arch) {
+  if (arch === 'x64') return 'x64';
+  if (arch === 'arm64') return 'arm64';
+  throw new Error(`Arsitektur ${arch} tidak didukung (hanya x64/arm64).`);
+}
+
+function createRuntimes(dataDir, log = () => {}, archOverride) {
+  const ARCH = archOverride || process.arch;
   const base = ensureDir(path.join(dataDir, 'runtimes'));
   const indexFile = path.join(base, 'index.json');
   const pending = new Map();
@@ -42,14 +51,16 @@ function createRuntimes(dataDir, log = () => {}) {
     return fallback[major] || fallback[20];
   }
 
-  function runtimeDir(version) {
-    return path.join(base, `node-v${version}-linux-x64`);
+  function runtimeDir(version, arch = ARCH) {
+    return path.join(base, `node-v${version}-linux-${distArch(arch)}`);
   }
 
-  function installedVersion(major) {
+  function installedVersion(major, arch = ARCH) {
+    const suffix = distArch(arch);
+    const re = new RegExp(`^node-v(\\d+)\\.(\\d+)\\.(\\d+)-linux-${suffix}$`);
     try {
       for (const name of fs.readdirSync(base)) {
-        const m = /^node-v(\d+)\.(\d+)\.(\d+)-linux-x64$/.exec(name);
+        const m = re.exec(name);
         if (!m) continue;
         if (major && m[1] !== String(major)) continue;
         if (fs.existsSync(path.join(base, name, 'bin', 'node'))) {
@@ -60,11 +71,13 @@ function createRuntimes(dataDir, log = () => {}) {
     return null;
   }
 
-  function installedList() {
+  function installedList(arch = ARCH) {
+    const suffix = distArch(arch);
+    const re = new RegExp(`^node-v(\\d+)\\.(\\d+)\\.(\\d+)-linux-${suffix}$`);
     const out = [];
     try {
       for (const name of fs.readdirSync(base)) {
-        const m = /^node-v(\d+)\.(\d+)\.(\d+)-linux-x64$/.exec(name);
+        const m = re.exec(name);
         if (m && fs.existsSync(path.join(base, name, 'bin', 'node'))) out.push(`${m[1]}.${m[2]}.${m[3]}`);
       }
     } catch {}
@@ -98,21 +111,22 @@ function createRuntimes(dataDir, log = () => {}) {
     fs.renameSync(tmp, dest);
   }
 
-  async function ensureVersion(version) {
+  async function ensureVersion(version, arch = ARCH) {
+    const suffix = distArch(arch);
     if (!version) version = '20';
     if (!SUPPORTED.includes(String(version))) version = '20';
-    const existing = installedVersion(version);
-    if (existing) return { version: existing, dir: runtimeDir(existing), bin: path.join(runtimeDir(existing), 'bin', 'node') };
+    const existing = installedVersion(version, arch);
+    if (existing) return { version: existing, dir: runtimeDir(existing, arch), bin: path.join(runtimeDir(existing, arch), 'bin', 'node') };
     if (pending.has(version)) return pending.get(version);
 
     const task = (async () => {
       const exact = await resolveVersion(version);
-      const dir = runtimeDir(exact);
+      const dir = runtimeDir(exact, arch);
       if (fs.existsSync(path.join(dir, 'bin', 'node'))) {
         return { version: exact, dir, bin: path.join(dir, 'bin', 'node') };
       }
-      log(`[node] Mengunduh Node.js ${exact} (linux-x64)…`);
-      const file = `node-v${exact}-linux-x64.tar.gz`;
+      log(`[node] Mengunduh Node.js ${exact} (linux-${suffix})…`);
+      const file = `node-v${exact}-linux-${suffix}.tar.gz`;
       const tmpFile = path.join(base, file);
       await download(`${DIST}/v${exact}/${file}`, tmpFile, (received, total) => {
         if (total && received % (8 * 1024 * 1024) < 65536) {
@@ -151,7 +165,7 @@ function createRuntimes(dataDir, log = () => {}) {
     }
   }
 
-  return { SUPPORTED, ensureVersion, installedVersion, installedList, runtimeDir, resolveVersion };
+  return { SUPPORTED, ensureVersion, installedVersion, installedList, runtimeDir, resolveVersion, distArch };
 }
 
-module.exports = { createRuntimes };
+module.exports = { createRuntimes, distArch };
