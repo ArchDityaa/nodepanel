@@ -209,6 +209,14 @@ textarea.in{min-height:120px;padding:10px 12px;resize:vertical;font-family:'JetB
 .selecting .row-actions{display:none}
 .selbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--c2);border:1px solid var(--c3);border-radius:12px;padding:8px 10px;margin-bottom:12px}
 .selbar b{flex:1;min-width:90px}
+.install-banner{display:flex;align-items:center;gap:12px;margin:10px 0 0;padding:10px 14px;border:1px solid var(--c3);border-radius:12px;background:rgba(248,243,217,.8)}
+.install-banner[hidden]{display:none}
+.install-banner b{display:block;font-size:14px}
+.install-banner small{color:var(--mu);font-size:12px}
+.install-banner .tiny{margin-left:auto;text-align:right}
+.spin{width:18px;height:18px;border-radius:50%;border:2px solid var(--c3);border-top-color:var(--c4);animation:np-spin .9s linear infinite;flex:none}
+@keyframes np-spin{to{transform:rotate(360deg)}}
+@media(max-width:560px){.install-banner{flex-wrap:wrap}.install-banner .tiny{margin-left:30px;text-align:left}}
 .tbl .namecell span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tag{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;border:1px solid var(--c3);font-size:12px;font-weight:600;background:var(--c1);white-space:nowrap}
 .tag.on{background:var(--c4);color:var(--c1);border-color:var(--c4)}

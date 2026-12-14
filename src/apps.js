@@ -14,13 +14,16 @@ const {
   describeResources,
 } = require('./resources');
 
-function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSetting, sandbox }) {
+function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSetting, sandbox, broadcast }) {
   const appsDir = ensureDir(path.join(dataDir, 'apps'));
   const backupsDir = ensureDir(path.join(dataDir, 'backups'));
   // Satu instalasi npm per aplikasi dalam satu waktu: dua npm bersamaan di
   // node_modules yang sama merusak pohon (ENOTEMPTY/reify) — penyebab
   // "install selesai tapi dependensi kosong" yang pernah terjadi.
   const installing = new Map();
+  // Waktu mulai install per slug, diekspos ke UI agar bisa menampilkan
+  // "menginstall… (12 dtk)" walau halaman dibuka di tengah proses.
+  const installingAt = new Map();
 
   // Default resource server baru dari Pengaturan panel (default_*_limit).
   function panelDefaultResources() {
@@ -184,6 +187,8 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
       public_url: tunnel ? `${tunnel}/s/${app.slug}/` : '',
       backup_count: backups,
       resources: describeResources(app),
+      installing: installing.has(app.slug),
+      install_started_at: installingAt.get(app.slug) || null,
       my_role: access.role,
       my_permissions: access.permissions,
     };
@@ -518,7 +523,14 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
       manager.append(slug, '[daemon] Instalasi sudah berjalan — permintaan install kedua diabaikan.', 'daemon');
       return installing.get(slug);
     }
-    const promise = runInstall(app, user, opts).finally(() => installing.delete(slug));
+    const startedAt = Date.now();
+    installingAt.set(slug, startedAt);
+    if (broadcast) broadcast({ type: 'app-install', slug, installing: true, startedAt });
+    const promise = runInstall(app, user, opts).finally(() => {
+      installing.delete(slug);
+      installingAt.delete(slug);
+      if (broadcast) broadcast({ type: 'app-install', slug, installing: false, finishedAt: Date.now() });
+    });
     installing.set(slug, promise);
     return promise;
   }
@@ -529,19 +541,41 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
 
   function runInstall(app, user, opts = {}) {
     const slug = app.slug;
+    const startedAt = Date.now();
+    let heartbeat = null;
+    const fmtElapsed = (ms) => {
+      const secs = Math.max(0, Math.round(ms / 1000));
+      if (secs < 60) return `${secs} dtk`;
+      return `${Math.floor(secs / 60)} mnt ${secs % 60} dtk`;
+    };
     return new Promise(async (resolve, reject) => {
       let runtime;
       try {
-        runtime = await runtimes.ensureVersion(app.node_version);
+        manager.append(slug, `[daemon] Menyiapkan runtime Node.js ${app.node_version}…`, 'daemon');
+        runtime = await runtimes.ensureVersion(app.node_version, undefined, {
+          // Progres unduhan runtime selama ini hanya ke stdout panel; teruskan
+          // juga ke log aplikasi supaya Konsol tidak kosong saat Node diunduh.
+          onProgress: (msg) => manager.append(slug, msg, 'daemon'),
+        });
+        manager.append(slug, `[daemon] Runtime Node.js ${runtime.version} siap`, 'daemon');
       } catch (err) {
         manager.append(slug, `[daemon] Runtime gagal disiapkan: ${err.message}`, 'daemon');
         return reject(err);
       }
       const pm = app.package_manager;
+      const pmArgs =
+        pm === 'npm'
+          ? // Mode pipe mematikan progress npm; loglevel=info membuat tahap
+            // lifecycle script & ringkasan tetap tercetak selama install.
+            'install --no-audit --no-fund --loglevel=info'
+          : pm === 'pnpm'
+            ? // Reporter append-only = keluaran baris-per-baris untuk non-TTY.
+              'install --reporter=append-only'
+            : 'install';
       const cmd =
         pm === 'npm'
-          ? `${path.join(runtime.dir, 'bin', 'npm')} install --no-audit --no-fund`
-          : `${path.join(runtime.dir, 'bin', 'corepack')} ${pm} install`;
+          ? `${path.join(runtime.dir, 'bin', 'npm')} ${pmArgs}`
+          : `${path.join(runtime.dir, 'bin', 'corepack')} ${pm} ${pmArgs}`;
       const appRoot = path.join(appsDir, slug);
       const installEnv = {
         ...process.env,
@@ -565,14 +599,40 @@ function createApps({ db, dataDir, manager, runtimes, audit, getTunnelUrl, getSe
         env: installEnv,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
-      child.stdout.on('data', (b) => manager.append(slug, b.toString(), pm));
-      child.stderr.on('data', (b) => manager.append(slug, b.toString(), pm));
+      // Heartbeat: jaminan konsol tidak pernah diam berlarut. Direset setiap
+      // ada keluaran nyata dari package manager; dimatikan saat selesai.
+      const armHeartbeat = () => {
+        if (heartbeat) clearInterval(heartbeat);
+        heartbeat = setInterval(() => {
+          manager.append(
+            slug,
+            `[${pm}] Masih menginstall… ${fmtElapsed(Date.now() - startedAt)} berlalu (menunggu keluaran ${pm})`,
+            pm
+          );
+        }, 15000);
+        heartbeat.unref?.();
+      };
+      const disarmHeartbeat = () => {
+        if (heartbeat) clearInterval(heartbeat);
+        heartbeat = null;
+      };
+      armHeartbeat();
+      child.stdout.on('data', (b) => {
+        armHeartbeat();
+        manager.append(slug, b.toString(), pm);
+      });
+      child.stderr.on('data', (b) => {
+        armHeartbeat();
+        manager.append(slug, b.toString(), pm);
+      });
       child.on('error', (err) => {
+        disarmHeartbeat();
         manager.append(slug, `[${pm}] ${err.message}`, pm);
         reject(err);
       });
       child.on('exit', (code) => {
-        manager.append(slug, `[${pm}] Selesai dengan kode ${code}`, pm);
+        disarmHeartbeat();
+        manager.append(slug, `[${pm}] Selesai dengan kode ${code} · ${fmtElapsed(Date.now() - startedAt)}`, pm);
         audit.log({ appId: app.id, userId: user?.id, action: 'app.install', detail: `${app.name} · ${pm}` });
         resolve({ code });
       });

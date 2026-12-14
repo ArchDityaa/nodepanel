@@ -95,8 +95,8 @@ function visibleNavGroups() {
 }
 
 const PAGE_MODULES = {
-  beranda: () => import('./pages/beranda.js?v=2'),
-  konsol: () => import('./pages/console.js?v=9'),
+  beranda: () => import('./pages/beranda.js?v=3'),
+  konsol: () => import('./pages/console.js?v=10'),
   terminal: () => import('./pages/terminal.js?v=2'),
   file: () => import('./pages/files.js?v=4'),
   database: () => import('./pages/database.js?v=2'),
@@ -105,7 +105,7 @@ const PAGE_MODULES = {
   backup: () => import('./pages/backups.js?v=2'),
   anggota: () => import('./pages/anggota.js?v=1'),
   jaringan: () => import('./pages/network.js?v=2'),
-  startup: () => import('./pages/startup.js?v=3'),
+  startup: () => import('./pages/startup.js?v=4'),
   pengaturan: () => import('./pages/settings.js?v=3'),
   server: () => import('./pages/servers.js?v=3'),
   node: () => import('./pages/nodes.js'),

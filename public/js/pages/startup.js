@@ -123,7 +123,7 @@ export async function mount(root) {
             <div class="kvline"><span>Alamat publik</span><b class="mono tiny">${esc(app.public_url || 'belum aktif')}</b></div>
             <div class="kvline"><span>Disk terpakai</span><b>${fmtBytes(state.stats?.apps?.[app.slug]?.disk || 0)}</b></div>
             <div class="row wrap" style="margin-top:14px">
-              <button class="btn" id="btnInstallDeps">${icon('download')} Pasang dependency</button>
+              <button class="btn" id="btnInstallDeps"${app.installing ? ' disabled' : ''}>${icon('download')} ${app.installing ? 'Menginstall…' : 'Pasang dependency'}</button>
               <button class="btn" id="btnOpenConsole">${icon('terminal')} Buka konsol</button>
             </div>
           </div>
@@ -186,10 +186,49 @@ export async function mount(root) {
     });
     root.querySelector('#btnOpenConsole')?.addEventListener('click', () => navigate('#/konsol'));
     root.querySelector('#btnInstallDeps')?.addEventListener('click', async () => {
+      const btn = root.querySelector('#btnInstallDeps');
+      const restore = () => {
+        if (!btn) return;
+        btn.disabled = false;
+        btn.innerHTML = `${icon('download')} Pasang dependency`;
+      };
       try {
         await api(`/api/apps/${app.slug}/install`, { method: 'POST', body: {} });
-        toast('Instalasi dependency dimulai — lihat Konsol', 'ok');
+        if (btn) {
+          btn.disabled = true;
+          btn.innerHTML = `${icon('refresh')} Menginstall…`;
+        }
+        toast('Instalasi dependency dimulai — progres tampil di Konsol.', 'ok');
+        // Tetap di halaman ini; pantau status install dari server lalu beri
+        // hasilnya. Pengguna tidak dilempar paksa ke Konsol.
+        const startedAt = Number(app.install_started_at) || Date.now();
+        const deadline = Date.now() + 600000;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 3000));
+          let installing = true;
+          try {
+            const fresh = await api(`/api/apps/${encodeURIComponent(app.slug)}`);
+            app = fresh.app;
+            installing = !!app.installing;
+          } catch {}
+          if (!installing) break;
+        }
+        if (btn) btn.innerHTML = `${icon('refresh')} Memeriksa…`;
+        let deps = null;
+        try {
+          deps = await api(`/api/apps/${encodeURIComponent(app.slug)}/dependencies`);
+        } catch {}
+        if (deps?.installed) {
+          toast(`Dependency terpasang dalam ${Math.max(1, Math.round((Date.now() - startedAt) / 1000))} dtk.`, 'ok');
+        } else if (deps?.missing?.length) {
+          toast(`Instalasi selesai tetapi masih kosong: ${deps.missing.slice(0, 5).join(', ')}${deps.missing.length > 5 ? `, +${deps.missing.length - 5} lagi` : ''}. Periksa Konsol.`, 'err');
+        } else {
+          toast('Instalasi belum selesai — periksa progres di Konsol.', 'err');
+        }
+        restore();
+        await load();
       } catch (err) {
+        restore();
         toast(err.message, 'err');
       }
     });

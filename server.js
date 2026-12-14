@@ -149,6 +149,7 @@ const apps = createApps({
   getTunnelUrl: () => tunnel.getUrl(),
   getSetting,
   sandbox,
+  broadcast,
 });
 const files = createFiles({ appsDir: path.join(DATA_DIR, 'apps'), sandbox });
 const backups = createBackups({ db, dataDir: DATA_DIR, manager, audit, getSetting, sandbox });

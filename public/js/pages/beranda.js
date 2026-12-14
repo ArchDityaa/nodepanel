@@ -73,17 +73,20 @@ export async function mount(root) {
   function appCardHtml(a) {
     const s = statsOf(a.slug);
     const missing = depMap[a.slug] || [];
-    const primary = a.running
-      ? `<button class="btn" data-act="stop" data-slug="${esc(a.slug)}">${icon('stop')} Stop</button><button class="btn" data-act="restart" data-slug="${esc(a.slug)}">${icon('refresh')} Restart</button>`
-      : missing.length
-        ? `<button class="btn dk" data-act="install-start" data-slug="${esc(a.slug)}">${icon('download')} Install &amp; Mulai</button>`
-        : `<button class="btn dk" data-act="start" data-slug="${esc(a.slug)}">${icon('play')} Mulai</button>`;
+    const installing = !!a.installing;
+    const primary = installing
+      ? `<button class="btn dk" disabled>${icon('refresh')} Menginstall…</button>`
+      : a.running
+        ? `<button class="btn" data-act="stop" data-slug="${esc(a.slug)}">${icon('stop')} Stop</button><button class="btn" data-act="restart" data-slug="${esc(a.slug)}">${icon('refresh')} Restart</button>`
+        : missing.length
+          ? `<button class="btn dk" data-act="install-start" data-slug="${esc(a.slug)}">${icon('download')} Install &amp; Mulai</button>`
+          : `<button class="btn dk" data-act="start" data-slug="${esc(a.slug)}">${icon('play')} Mulai</button>`;
     return `<article class="card beranda-app">
       <div class="row between" style="gap:10px;flex-wrap:wrap">
         <div class="namecell">${icon('servers')}<span><b style="font-weight:600">${esc(a.name)}</b><br><small class="muted mono">/s/${esc(a.slug)}/ · Node.js ${esc(a.runtime_version)} · port ${a.port}</small></span></div>
         ${statusTag(a.status)}
       </div>
-      <div class="tiny muted" style="margin-top:8px">Uptime <span data-uptime="${esc(a.slug)}">${a.running ? fmtUptime(s.uptime || 0) : '—'}</span> · Memori ${fmtBytes(s.mem || 0)}${isAdmin && a.owner_username ? ` · Pemilik <b class="mono">${esc(a.owner_username)}</b>` : ''}${!a.running && missing.length ? ` · <span style="color:#8A3B2E;font-weight:600">${missing.length} dependensi belum terinstall</span>` : ''}</div>
+      <div class="tiny muted" style="margin-top:8px">Uptime <span data-uptime="${esc(a.slug)}">${a.running ? fmtUptime(s.uptime || 0) : '—'}</span> · Memori ${fmtBytes(s.mem || 0)}${isAdmin && a.owner_username ? ` · Pemilik <b class="mono">${esc(a.owner_username)}</b>` : ''}${installing ? ` · <span style="color:#8A3B2E;font-weight:600">menginstall dependensi…</span>` : !a.running && missing.length ? ` · <span style="color:#8A3B2E;font-weight:600">${missing.length} dependensi belum terinstall</span>` : ''}</div>
       <div class="beranda-actions">
         <button class="btn dk" data-open="${esc(a.slug)}">${icon('terminal')} Buka Konsol</button>
         ${primary}
@@ -201,6 +204,7 @@ export async function mount(root) {
     actBtn.disabled = true;
     try {
       if (action === 'install-start') {
+        actBtn.innerHTML = `${icon('refresh')} Menginstall…`;
         await installAndStart(slug);
         toast('Aplikasi dimulai setelah dependensi terinstall', 'ok');
       } else {

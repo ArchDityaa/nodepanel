@@ -647,6 +647,16 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 </details>
 
 <details>
+<summary><strong>5b. Visibilitas Instalasi Dependensi (<code>src/apps.js</code>)</strong></summary>
+
+- **Output live:** install dijalankan dengan `--loglevel=info` (npm) atau `--reporter=append-only` (pnpm) sehingga baris lifecycle/tahap tetap tercetak walau stdout bukan TTY. Semua keluaran diteruskan ke Konsol lewat WebSocket dan file `DATA_DIR/logs/<slug>.log`.
+- **Heartbeat:** bila package manager tidak menulis apa pun selama ±15 detik (tahap resolusi jaringan), panel menulis `[npm] Masih menginstall… N dtk berlalu` agar progres selalu terlihat; timer direset setiap ada keluaran nyata.
+- **Runtime Node:** unduhan/ekstraksi runtime kini juga dicatat ke log aplikasi (`[node] Mengunduh…`, persen, `Node.js x.y.z siap`), tidak hanya ke stdout panel.
+- **Status server:** payload aplikasi memuat `installing` dan `install_started_at`; broadcast `app-install` memperbarui banner “Menginstall dependensi…” dan tombol di Konsol/Beranda/Startup secara real-time.
+
+</details>
+
+<details>
 <summary><strong>6. Struktur Proyek Lengkap</strong></summary>
 
 ```text
@@ -723,6 +733,7 @@ Menghapus `DATA_DIR` saat panel berhenti akan mengosongkan seluruh data panel ke
 | `EACCES: permission denied, scandir '…/data/apps/<slug>'` saat membuka server / upload | Paket `acl` (`setfacl`) belum terpasang, atau sudo user panel tidak berfungsi untuk `chown`/`setfacl` | Pasang `acl` (`sudo apt install acl`), pastikan sudo NOPASSWD user panel sesuai `docs/OPERASIONAL-P0.md` (P1), lalu restart panel — panel akan memasang ulang ACL-nya dan mencatat kegagalan ke log |
 | Start gagal `Unit nodepanel-<slug>.scope was already loaded` | Scope systemd yatim dari sesi panel sebelumnya masih menempati nama unit yang sama | Panel versi terbaru membersihkannya otomatis sebelum spawn; manual: `systemctl --user stop nodepanel-<slug>.scope` lalu `systemctl --user reset-failed nodepanel-<slug>.scope` |
 | `Token CSRF tidak valid` terus-menerus / server tidak tampil setelah panel diperbarui | Cache modul JS lama di browser (versi aset tidak sinkron) | Hard refresh (`Ctrl+Shift+R`), buka URL tunnel terbaru bila panel baru saja direstart (hostname tunnel berubah), lalu login ulang |
+| Konsol kosong saat install dependensi | Versi panel lama: npm mode-pipe tidak mencetak apa pun sampai selesai | Perbarui panel; versi terbaru menampilkan keluaran package manager + heartbeat “Masih menginstall… N dtk” tiap ±15 detik. Bila tetap diam, cek `DATA_DIR/logs/<slug>.log` |
 | Ingin reset panel ke kondisi bersih | Ingin menghapus seluruh state & akun | Hentikan panel, hapus direktori `DATA_DIR`, lalu jalankan ulang |
 
 <p align="center"><img src="docs/assets/divider.svg" alt="" width="100%"></p>

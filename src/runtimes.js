@@ -111,13 +111,34 @@ function createRuntimes(dataDir, log = () => {}, archOverride) {
     fs.renameSync(tmp, dest);
   }
 
-  async function ensureVersion(version, arch = ARCH) {
+  async function ensureVersion(version, arch = ARCH, opts = {}) {
     const suffix = distArch(arch);
     if (!version) version = '20';
     if (!SUPPORTED.includes(String(version))) version = '20';
     const existing = installedVersion(version, arch);
     if (existing) return { version: existing, dir: runtimeDir(existing, arch), bin: path.join(runtimeDir(existing, arch), 'bin', 'node') };
-    if (pending.has(version)) return pending.get(version);
+
+    // Progres unduhan/ekstraksi bisa ikut dikirim ke log aplikasi (Konsol)
+    // lewat opts.onProgress. Bila unduhan yang sama sudah berjalan, cukup
+    // menambahkan listener baru ke task yang sudah ada.
+    const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+    if (pending.has(version)) {
+      const entry = pending.get(version);
+      if (onProgress) entry.listeners.add(onProgress);
+      return entry.task;
+    }
+    const listeners = new Set();
+    if (onProgress) listeners.add(onProgress);
+    const emit = (msg) => {
+      try {
+        log(msg);
+      } catch {}
+      for (const fn of listeners) {
+        try {
+          fn(msg);
+        } catch {}
+      }
+    };
 
     const task = (async () => {
       const exact = await resolveVersion(version);
@@ -125,12 +146,12 @@ function createRuntimes(dataDir, log = () => {}, archOverride) {
       if (fs.existsSync(path.join(dir, 'bin', 'node'))) {
         return { version: exact, dir, bin: path.join(dir, 'bin', 'node') };
       }
-      log(`[node] Mengunduh Node.js ${exact} (linux-${suffix})…`);
+      emit(`[node] Mengunduh Node.js ${exact} (linux-${suffix})…`);
       const file = `node-v${exact}-linux-${suffix}.tar.gz`;
       const tmpFile = path.join(base, file);
       await download(`${DIST}/v${exact}/${file}`, tmpFile, (received, total) => {
         if (total && received % (8 * 1024 * 1024) < 65536) {
-          log(`[node] ${Math.round((received / total) * 100)}% (${(received / 1048576).toFixed(1)} MiB)`);
+          emit(`[node] ${Math.round((received / total) * 100)}% (${(received / 1048576).toFixed(1)} MiB)`);
         }
       });
       // Verifikasi checksum resmi.
@@ -141,10 +162,10 @@ function createRuntimes(dataDir, log = () => {}, archOverride) {
           const expected = line.trim().split(/\s+/)[0];
           const actual = crypto.createHash('sha256').update(fs.readFileSync(tmpFile)).digest('hex');
           if (expected !== actual) throw new Error('Checksum Node.js tidak cocok');
-          log('[node] Checksum SHA-256 terverifikasi');
+          emit('[node] Checksum SHA-256 terverifikasi');
         }
       } catch (err) {
-        log(`[node] Peringatan checksum: ${err.message}`);
+        emit(`[node] Peringatan checksum: ${err.message}`);
       }
       await new Promise((resolve, reject) => {
         const p = spawn('tar', ['-xzf', tmpFile, '-C', base], { stdio: 'ignore' });
@@ -153,11 +174,12 @@ function createRuntimes(dataDir, log = () => {}, archOverride) {
       });
       fs.rmSync(tmpFile, { force: true });
       if (!fs.existsSync(path.join(dir, 'bin', 'node'))) throw new Error('Runtime Node.js tidak lengkap');
-      log(`[node] Node.js ${exact} siap`);
+      emit(`[node] Node.js ${exact} siap`);
       return { version: exact, dir, bin: path.join(dir, 'bin', 'node') };
     })();
 
-    pending.set(version, task);
+    const entry = { task, listeners };
+    pending.set(version, entry);
     try {
       return await task;
     } finally {

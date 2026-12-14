@@ -154,6 +154,10 @@ export async function mount(root, { refreshChrome } = {}) {
   let logFont = window.matchMedia('(max-width: 560px)').matches ? 12 : 13;
   let logFocus = false;
   let depMissing = [];
+  // Status instalasi dependensi (dari server, bukan hanya tombol lokal) +
+  // waktu mulai, agar banner tetap benar meski halaman dibuka di tengah proses.
+  let installing = !!current.installing;
+  let installStartedAt = Number(current.install_started_at) || null;
 
   function netValues() {
     const host = data.stats?.host || {};
@@ -294,6 +298,11 @@ export async function mount(root, { refreshChrome } = {}) {
     </section>
     <section class="stats" aria-label="Penggunaan sumber daya" id="statsGrid">${statHtml()}</section>
     <p class="tiny muted" id="statNote" aria-live="polite" style="margin:8px 2px 0">${current.running ? 'Live · diperbarui tiap 2 detik' : 'Server berhenti — grafik idle'}</p>
+    <section class="install-banner" id="installBanner" aria-live="polite" ${installing ? '' : 'hidden'}>
+      <span class="spin" aria-hidden="true"></span>
+      <div><b>Menginstall dependensi…</b><small id="installElapsed">0 dtk</small></div>
+      <span class="tiny muted">Log tahap install muncul di Konsol di bawah.</span>
+    </section>
     <section class="console-actionbar" id="consoleActionBar" aria-label="Aksi cepat server">
       <div class="cab-status"><span class="dot${current.running ? '' : ' off'}" id="cabDot"></span><div><b>${esc(current.name)}</b><small id="cabMeta">${esc(statusMeta(current.status)[1])}</small></div></div>
       <div class="cab-actions">
@@ -605,16 +614,19 @@ export async function mount(root, { refreshChrome } = {}) {
       pill.className = stCls;
       pill.innerHTML = `<i></i>${stLabel}`;
     }
+    const banner = root.querySelector('#installBanner');
+    if (banner) banner.hidden = !installing;
+    updateInstallElapsed();
     const running = current.status === 'running' || current.status === 'starting';
     const setDisabled = (id, disabled) => {
       const el = root.querySelector(id);
       if (el) el.disabled = disabled;
     };
-    setDisabled('#btnStart', running);
+    setDisabled('#btnStart', running || installing);
     setDisabled('#btnRestart', !running);
     setDisabled('#btnStop', !running);
     setDisabled('#btnKill', !running);
-    setDisabled('#cabStart', running);
+    setDisabled('#cabStart', running || installing);
     setDisabled('#cabRestart', !running);
     setDisabled('#cabStop', !running);
     setDisabled('#cabKill', !running);
@@ -622,15 +634,35 @@ export async function mount(root, { refreshChrome } = {}) {
     if (cabDot) cabDot.classList.toggle('off', !running);
     const cabMeta = root.querySelector('#cabMeta');
     if (cabMeta) cabMeta.textContent = `${stLabel} · CPU ${fmtCpu(currentStats.cpu)} · ${fmtMem((Number(currentStats.mem) || 0) / 1048576)}`;
-    const startLabel = depMissing.length ? `Start (perlu ${depMissing.length} dep.)` : 'Start';
+    const startLabel = installing
+      ? 'Menginstall…'
+      : depMissing.length
+        ? `Start (perlu ${depMissing.length} dep.)`
+        : 'Start';
     const bs = root.querySelector('#btnStart');
     if (bs) {
       bs.textContent = startLabel;
-      bs.title = depMissing.length ? `Dependensi belum terinstall: ${depMissing.join(', ')}` : '';
+      bs.title = installing
+        ? 'Dependensi sedang dipasang — tunggu sampai selesai.'
+        : depMissing.length
+          ? `Dependensi belum terinstall: ${depMissing.join(', ')}`
+          : '';
     }
     const cabStart = root.querySelector('#cabStart');
-    if (cabStart) cabStart.textContent = depMissing.length ? 'Perlu install' : 'Start';
+    if (cabStart) cabStart.textContent = installing ? 'Menginstall…' : depMissing.length ? 'Perlu install' : 'Start';
     updateUptime();
+  }
+
+  function updateInstallElapsed() {
+    const el = root.querySelector('#installElapsed');
+    if (!el) return;
+    if (!installing) {
+      el.textContent = '';
+      return;
+    }
+    const start = installStartedAt || Date.now();
+    const secs = Math.max(0, Math.round((Date.now() - start) / 1000));
+    el.textContent = secs < 60 ? `${secs} dtk` : `${Math.floor(secs / 60)} mnt ${secs % 60} dtk`;
   }
 
   function updateUptime() {
@@ -1026,6 +1058,8 @@ export async function mount(root, { refreshChrome } = {}) {
       ]);
       data = fresh;
       current = fresh.app;
+      installing = !!current.installing;
+      installStartedAt = Number(current.install_started_at) || null;
       logEntries = (freshLogs.lines || []).slice(-900);
       currentStats = (fresh.stats?.apps || {})[current.slug] || currentStats;
       history = (fresh.stats?.history || {})[current.slug] || history;
@@ -1068,6 +1102,13 @@ export async function mount(root, { refreshChrome } = {}) {
       if (msg.app.status === 'crashed') {
         root.querySelector('#fileList');
       }
+    } else if (msg.type === 'app-install' && msg.slug === current.slug) {
+      installing = !!msg.installing;
+      installStartedAt = msg.startedAt || (installing ? Date.now() : null);
+      current.installing = installing;
+      current.install_started_at = installStartedAt;
+      updateHeader();
+      if (!installing) refreshDepStatus();
     } else if (msg.type === 'stats') {
       const entry = msg.apps?.[current.slug];
       if (entry) {
@@ -1103,6 +1144,7 @@ export async function mount(root, { refreshChrome } = {}) {
 
   const tick = setInterval(() => {
     updateUptime();
+    updateInstallElapsed();
   }, 1000);
 
   return () => {
