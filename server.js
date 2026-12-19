@@ -23,7 +23,7 @@ const { createRoutes, setGracefulExit } = require('./src/routes');
 const { ensureDir } = require('./src/util');
 
 const ROOT = __dirname;
-const PORT = Number(process.env.PANEL_PORT || 7000);
+const PORT = Number(process.env.PANEL_PORT || process.env.PORT || 7000);
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : path.join(ROOT, 'data');
