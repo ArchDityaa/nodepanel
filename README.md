@@ -260,7 +260,7 @@ sequenceDiagram
 
 | Komponen | Persyaratan | Keterangan |
 | :--- | :--- | :--- |
-| **Node.js** | `>= 20` (disarankan **22** / **24**) | Diperlukan untuk modul bawaan `node:sqlite` (`DatabaseSync`) |
+| **Node.js** | `>= 22.5` (disarankan **22** / **24**) | Diperlukan untuk modul bawaan `node:sqlite` (`DatabaseSync`) |
 | **Sistem Operasi** | **Linux x64 / ARM64** | Sampling telemetri memakai `/proc`; binary runtime & `cloudflared` diunduh mengikuti arsitektur mesin (`linux-x64` / `linux-arm64`) |
 | **Utilitas CLI** | `bash`, `tar`, dan `unzip` / `7z` *(opsional)* | `tar` wajib untuk backup/ekstrak; `unzip` atau `7z` untuk fitur import arsip `.zip` |
 | **Isolasi per aplikasi** *(disarankan)* | `acl` (`setfacl`), sesi systemd `--user`, `sudo` NOPASSWD untuk user panel | Tanpa `acl`, panel tidak bisa memasang ACL pada folder milik user `np_<slug>` sehingga file manager/upload bisa `EACCES`; tanpa systemd, penegakan cgroup nonaktif (proses tetap jalan, dicatat di log) — lihat [`docs/OPERASIONAL-P0.md`](docs/OPERASIONAL-P0.md) bagian P1 |
